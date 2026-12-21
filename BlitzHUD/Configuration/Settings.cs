@@ -177,6 +177,7 @@ namespace KingdomHeartsPlugin.Configuration
         #region Party list
 
         public bool PartyEnabled { get; set; } = true;
+        public bool AllianceEnabled { get; set; } = true;
         public bool PartyShowMp { get; set; } = true;
         public bool PartyShowCast { get; set; } = true;
         public bool PartyShowStatuses { get; set; } = true;

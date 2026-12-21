@@ -67,7 +67,7 @@ namespace KingdomHeartsPlugin
             HealthFrame?.Dispose();
             _bubbles.Dispose();
             _tracker.Dispose();
-            _party.Dispose();
+            _party.Dispose(); _alliance.Dispose();
             _dock.Dispose();
             _hotbars.Dispose();
             _matchClock.Dispose();
@@ -94,7 +94,7 @@ namespace KingdomHeartsPlugin
             try { Yielding(() => _hotbars.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Hotbar styling draw failed"); }
             try { Yielding(() => _matchClock.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Match clock draw failed"); }
             try { Yielding(() => _dock.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Command dock / XP draw failed"); }
-            try { Yielding(() => _party.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Party list draw failed"); }
+            try { Yielding(() => { _party.Draw(); _alliance.Draw(); }); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Party list draw failed"); }
             try { _tracker.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Quest tracker draw failed"); }
             try { _bubbles.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Sphere Bubbles draw failed"); }
             _chatFrame.Draw();
@@ -109,6 +109,7 @@ namespace KingdomHeartsPlugin
         private readonly global::KingdomHeartsPlugin.UIElements.Tracker.QuestTracker _tracker = new();
         private global::KingdomHeartsPlugin.UIElements.Command.TargetHud? _targetHud;
         private readonly global::KingdomHeartsPlugin.UIElements.Party.PartyHud _party = new();
+        private readonly global::KingdomHeartsPlugin.UIElements.Party.AllianceHud _alliance = new();
         private readonly global::KingdomHeartsPlugin.UIElements.Dock.DockHud _dock = new();
         private readonly global::KingdomHeartsPlugin.UIElements.Map.MatchClock _matchClock = new();
         private readonly global::KingdomHeartsPlugin.UIElements.Command.HotbarHud _hotbars = new();
@@ -953,6 +954,7 @@ namespace KingdomHeartsPlugin
             ImGui.TextWrapped("Restyles the party list as Blitzball team stat strips. The game's list stays underneath (invisible), so clicking a member still targets them. Move it with the game's HUD Layout.");
             ImGui.Separator();
             var en = Configuration.PartyEnabled; if (ImGui.Checkbox("Blitz party list##PL", ref en)) Configuration.PartyEnabled = en;
+            var al = Configuration.AllianceEnabled; if (ImGui.Checkbox("Alliance lists as team cards (24-player raids)##PL", ref al)) Configuration.AllianceEnabled = al;
             var mp = Configuration.PartyShowMp; if (ImGui.Checkbox("MP bars##PL", ref mp)) Configuration.PartyShowMp = mp;
             ImGui.SameLine(); var cast = Configuration.PartyShowCast; if (ImGui.Checkbox("Cast bars##PL", ref cast)) Configuration.PartyShowCast = cast;
             ImGui.SameLine(); var st = Configuration.PartyShowStatuses; if (ImGui.Checkbox("Status effects##PL", ref st)) Configuration.PartyShowStatuses = st;

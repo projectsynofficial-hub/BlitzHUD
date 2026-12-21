@@ -292,7 +292,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
 
             // job badge: navy sphere with steel ring (gold when targeted), job icon inside
             dl.AddCircleFilled(bc, br + 3 * s, U(targeted ? Gold : Steel, (targeted ? .35f : .2f) * fade), 28);
-            dl.AddCircleFilled(bc, br, U(new Vector4(.03f, .07f, .22f, fade)), 28);
+            dl.AddCircleFilled(bc, br, U(m.JobId > 0 ? AllianceHud.RoleTint(m.JobId) : new Vector4(.03f, .07f, .22f, 1f), fade), 28);   // tank blue / healer green / DPS red
             if (m.JobId > 0)
             {
                 var wrap = KingdomHeartsPlugin.Tp.GetFromGameIcon(new Dalamud.Interface.Textures.GameIconLookup(62000 + m.JobId)).GetWrapOrEmpty();
