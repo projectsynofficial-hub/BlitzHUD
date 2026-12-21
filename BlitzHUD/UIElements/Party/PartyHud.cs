@@ -1,0 +1,440 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Game.ClientState.Statuses;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using KingdomHeartsPlugin.Configuration;
+
+namespace KingdomHeartsPlugin.UIElements.Party
+{
+    /// <summary>
+    /// Restyles the party list as Blitzball team stat strips. The game's list stays where it is (made transparent),
+    /// so clicking a row still targets that member; each row is matched to the real party data by name and
+    /// redrawn on top: job icon in a sphere badge, white outlined name, orange numbers with teal labels on a
+    /// team-blue strip with a royal underline, angled HP bar, thin MP bar, cast bar and status icons.
+    /// </summary>
+    public sealed unsafe class PartyHud : IDisposable
+    {
+        private bool _hid;
+        private static Settings Cfg => KingdomHeartsPlugin.Ui.Configuration;
+
+        private static readonly Vector4 Num = new(1.00f, 0.58f, 0.16f, 1f);
+        private static readonly Vector4 Unit = new(0.35f, 0.86f, 0.78f, 1f);
+        private static readonly Vector4 Royal = new(0.16f, 0.24f, 0.95f, 1f);
+        private static readonly Vector4 Steel = new(0.62f, 0.74f, 0.88f, 1f);
+        private static readonly Vector4 Gold = new(1.00f, 0.82f, 0.25f, 1f);
+        private static readonly Vector4 Cyan = new(0.55f, 0.88f, 1.00f, 1f);
+        private static readonly Vector4 Violet = new(0.70f, 0.55f, 1.00f, 1f);
+
+        private sealed class Member
+        {
+            public string Name = "";
+            public int Level;
+            public uint Hp, MaxHp, Mp, MaxMp, JobId, EntityId;
+            public StatusList? Statuses;
+            public IBattleChara? Chara;
+            public bool Away;          // in another area (the game sends no HP/job/level for them)
+            public bool Afk;           // online status "Away from Keyboard" (only known while they're in your area)
+            public string Zone = "";
+        }
+
+        // last known job and level per member, so away members still show their job
+        private static readonly Dictionary<string, (uint job, int level)> Known = new();
+
+        public void Dispose() => Restore();
+
+        private static AtkUnitBase* Addon() => (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName("_PartyList", 1).Address;
+
+        private static void SetHidden(AtkUnitBase* a, bool hidden)
+        {
+            if (a == null || a->RootNode == null) return;
+            var alpha = (byte)(hidden ? 0 : 255);
+            a->RootNode->Color.A = alpha;
+            a->RootNode->Alpha_2 = alpha;
+        }
+
+        private void Restore()
+        {
+            if (!_hid) return;
+            SetHidden(Addon(), false);
+            _hid = false;
+        }
+
+        private static bool ChainVisible(AtkResNode* n)
+        {
+            for (var p = n; p != null; p = p->ParentNode) if (!p->IsVisible()) return false;
+            return true;
+        }
+
+        private static float ChainScale(AtkResNode* n)
+        {
+            var s = 1f;
+            for (var p = n; p != null; p = p->ParentNode) s *= p->ScaleX;
+            return s;
+        }
+
+        private static string NodeText(AtkTextNode* t) => Dalamud.Memory.MemoryHelper.ReadSeString(&t->NodeText).TextValue;
+
+        /// <summary>Everyone in the party (or just you when solo), from the game's party data.</summary>
+        private static List<Member> Members()
+        {
+            var list = new List<Member>();
+            foreach (var m in KingdomHeartsPlugin.Party)
+            {
+                if (m == null) continue;
+                var mem = new Member
+                {
+                    Name = m.Name.TextValue, Level = m.Level, Hp = m.CurrentHP, MaxHp = m.MaxHP, Mp = m.CurrentMP, MaxMp = m.MaxMP,
+                    JobId = m.ClassJob.RowId, EntityId = m.EntityId, Statuses = m.Statuses, Chara = m.GameObject as IBattleChara,
+                };
+                if (mem.MaxHp == 0)
+                {
+                    mem.Away = true;
+                    try { mem.Zone = m.Territory.Value.PlaceName.Value.Name.ToString(); } catch { mem.Zone = ""; }
+                    if (Known.TryGetValue(mem.Name, out var k)) { if (mem.JobId == 0) mem.JobId = k.job; if (mem.Level == 0) mem.Level = k.level; }
+                }
+                else if (mem.JobId > 0) Known[mem.Name] = (mem.JobId, mem.Level);
+                mem.Afk = IsAfk(m.GameObject);
+                list.Add(mem);
+            }
+            var me = KingdomHeartsPlugin.Ot.LocalPlayer;
+            if (me != null && list.All(x => x.EntityId != me.EntityId))
+                list.Add(new Member
+                {
+                    Name = me.Name.TextValue, Level = me.Level, Hp = me.CurrentHp, MaxHp = me.MaxHp, Mp = me.CurrentMp, MaxMp = me.MaxMp,
+                    JobId = me.ClassJob.RowId, EntityId = me.EntityId, Statuses = me.StatusList, Chara = me, Afk = IsAfk(me),
+                });
+            return list;
+        }
+
+        private static bool IsAfk(Dalamud.Game.ClientState.Objects.Types.IGameObject? o)
+        {
+            try { return o is ICharacter c && c.OnlineStatus.RowId == 17; }   // 17 = Away from Keyboard
+            catch { return false; }
+        }
+
+        /// <summary>Visible member rows of the game's list: screen rect + the member whose name appears in that row.</summary>
+        private static List<(Vector2 min, Vector2 max, Member m, int slot)> Rows(AtkUnitBase* a, List<Member> members)
+        {
+            var rows = new List<(Vector2, Vector2, Member, int)>();
+            var m = &a->UldManager;
+            for (var i = 0; i < m->NodeListCount; i++)
+            {
+                var n = m->NodeList[i];
+                if (n == null || (ushort)n->Type < 1000 || !ChainVisible(n)) continue;
+                var comp = ((AtkComponentNode*)n)->Component;
+                if (comp == null) continue;
+
+                // the member's name is in one of this component's text nodes ("Lv92 Yuna Braska", possibly with a slot glyph)
+                Member? who = null; int slot = 0;
+                var cm = &comp->UldManager;
+                for (var j = 0; j < cm->NodeListCount && who == null; j++)
+                {
+                    var c = cm->NodeList[j];
+                    if (c == null || c->Type != NodeType.Text) continue;
+                    var text = NodeText((AtkTextNode*)c);
+                    if (text.Length < 2) continue;
+                    who = members.Where(x => x.Name.Length > 0 && text.Contains(x.Name)).OrderByDescending(x => x.Name.Length).FirstOrDefault()
+                          ?? members.FirstOrDefault(x => Abbrev(x.Name).Any(text.Contains));
+                    if (who != null) slot = SlotFrom(text);
+                }
+                if (who == null) continue;
+                var sc = ChainScale(n);
+                var min = new Vector2(n->ScreenX, n->ScreenY);
+                rows.Add((min, min + new Vector2(n->Width * sc, n->Height * sc), who, slot));
+            }
+            return rows.OrderBy(r => r.Item1.Y).ToList();
+        }
+
+        /// <summary>The game's abbreviated name styles: "N. Blitz", "Nova B.", "N. B.".</summary>
+        private static IEnumerable<string> Abbrev(string name)
+        {
+            var parts = name.Split(' ');
+            if (parts.Length != 2 || parts[0].Length == 0 || parts[1].Length == 0) yield break;
+            yield return $"{parts[0][0]}. {parts[1]}";
+            yield return $"{parts[0]} {parts[1][0]}.";
+            yield return $"{parts[0][0]}. {parts[1][0]}.";
+        }
+
+        /// <summary>The party slot number glyph the game puts before the level (private-use digits), if present.</summary>
+        private static int SlotFrom(string text)
+        {
+            foreach (var ch in text)
+            {
+                if (ch >= '\uE090' && ch <= '\uE097') return ch - '\uE090' + 1;   // boxed 1-8 party numbers
+                if (ch >= '\u2460' && ch <= '\u2467') return ch - '\u2460' + 1;   // circled 1-8 fallback
+            }
+            return 0;
+        }
+
+        private static uint U(Vector4 c, float a = 1f) => ImGui.GetColorU32(c with { W = c.W * a });
+
+        private static void Outlined(ImDrawListPtr dl, Vector2 p, float size, Vector4 col, string text, float o = 1.1f)
+        {
+            var f = ImGui.GetFont(); var dark = U(new Vector4(0.02f, 0.03f, 0.08f, 0.95f));
+            dl.AddText(f, size, p + new Vector2(-o, 0), dark, text); dl.AddText(f, size, p + new Vector2(o, 0), dark, text);
+            dl.AddText(f, size, p + new Vector2(0, -o), dark, text); dl.AddText(f, size, p + new Vector2(0, o + .4f), dark, text);
+            dl.AddText(f, size, p, U(col), text);
+        }
+
+        private static float TextW(string text, float size) => ImGui.CalcTextSize(text).X * size / ImGui.GetFontSize();
+
+        private static float Pair(ImDrawListPtr dl, float x, float y, float size, string num, string unit, float alpha = 1f)
+        {
+            Outlined(dl, new Vector2(x, y), size, Num with { W = alpha }, num, 1f);
+            x += TextW(num, size) + 2;
+            var us = size * .64f;
+            Outlined(dl, new Vector2(x, y + size - us - size * .08f), us, Unit with { W = alpha }, unit, .8f);
+            return x + TextW(unit, us);
+        }
+
+        public void Draw()
+        {
+            var cfg = Cfg;
+            var a = Addon();
+            if (!cfg.PartyEnabled) { Restore(); return; }
+            if (a == null || !a->IsVisible || a->RootNode == null) return;
+            SetHidden(a, true); _hid = true;
+            if (KingdomHeartsPlugin.Gui.GameUiHidden) return;
+
+            var rows = Rows(a, Members());
+            if (rows.Count == 0) { SetHidden(a, false); _hid = false; return; }   // couldn't read the list: show the game's own
+
+            var dl = ImGui.GetBackgroundDrawList();
+            var target = KingdomHeartsPlugin.Tm.Target?.EntityId ?? 0;
+            var mouse = ImGui.GetMousePos();
+
+            // "TEAM" header above the first row
+            var first = rows[0];
+            var fs = FontFor(MathF.Min(first.max.Y - first.min.Y, 46f), cfg);
+            Outlined(dl, new Vector2(first.min.X + 4, first.min.Y - fs * 1.2f), fs, Gold, "TEAM");
+            dl.AddLine(new Vector2(first.min.X + 4, first.min.Y - fs * .12f), new Vector2(first.min.X + 4 + TextW("TEAM", fs) + 30, first.min.Y - fs * .12f), U(Royal), 2f);
+
+            // a row's component box can be taller than the spacing between rows: use the real pitch so rows never overlap
+            var pitches = new List<float>();
+            for (var i = 0; i + 1 < rows.Count; i++) pitches.Add(rows[i + 1].min.Y - rows[i].min.Y);
+            var typical = pitches.Count > 0 ? pitches.Where(v => v > 8).DefaultIfEmpty(44f).Min() : 0f;
+            var topHp = MathF.Max(1f, rows.Max(r => (float)r.m.MaxHp));
+            var topMp = MathF.Max(1f, rows.Max(r => (float)r.m.MaxMp));
+            var fitted = new List<(Vector2 min, Vector2 max, Member m, int slot)>();
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var (min, max, m, slot) = rows[i];
+                var pitch = i < pitches.Count ? pitches[i] : typical;
+                if (pitch > 8) max.Y = MathF.Min(max.Y, min.Y + pitch - 2f);
+                max.Y = MathF.Min(max.Y, min.Y + 46f * MathF.Max(.5f, (max.X - min.X) / 320f));   // never taller than a normal row
+                fitted.Add((min, max, m, slot));
+            }
+            // shared name column (like the match HUD: names right-aligned, strips start in one column)
+            var h0 = fitted[0].max.Y - fitted[0].min.Y;
+            var nameCol = fitted.Max(r => TextW(Shown(r.m.Name, cfg), NameSize(h0, cfg))) + 10f * (h0 / 44f);
+            foreach (var (min, max, m, slot) in fitted)
+                DrawRow(dl, min, max, m, slot, m.EntityId == target, mouse.X >= min.X && mouse.X <= max.X && mouse.Y >= min.Y && mouse.Y <= max.Y, cfg, m.MaxHp / topHp, m.MaxMp / topMp, nameCol);
+        }
+
+        /// <summary>First name only (Blitzball rosters use one name), unless turned off in settings.</summary>
+        private static string Shown(string full, Settings cfg)
+        {
+            if (!cfg.PartyFirstNameOnly) return full;
+            var i = full.IndexOf(' ');
+            return i > 0 ? full[..i] : full;
+        }
+
+        private static float FontFor(float h, Settings cfg) => MathF.Min(18f * (h / 44f) * Math.Clamp(cfg.PartySize, .6f, 1.6f), h * .46f);
+        private static float NameSize(float h, Settings cfg) => FontFor(h, cfg) * 1.0f;
+
+        private static void DrawRow(ImDrawListPtr dl, Vector2 min, Vector2 max, Member m, int slot, bool targeted, bool hover, Settings cfg, float hpShare, float mpShare, float nameCol)
+        {
+            var h = max.Y - min.Y; var w = max.X - min.X;
+            if (h < 10 || w < 40) return;
+            var dead = m.MaxHp > 0 && m.Hp == 0;
+            var fade = dead ? .55f : 1f;
+            var s = h / 44f;                         // the game's rows are ~44 px tall at 100 %
+            var fs = FontFor(h, cfg);
+
+            // ---- layout:  Name | (job badge) HP  MP  LV   — the job badge is set into the strip's left end
+            var numS = fs * .92f;
+            var hpTxt = $"{m.Hp:N0}";
+            var mpTxt = m.Mp.ToString();
+            var lvTxt = m.Level.ToString();
+            var showMp = !dead && m.MaxMp > 0 && cfg.PartyShowMp;
+            float PairW(string n, float size, string u) => TextW(n, size) + 2 + TextW(u, size * .64f);
+            var sh = numS + 6 * s;
+            var gap = 10 * s;
+            var barH = MathF.Max(3f, fs * .30f);
+            var block = sh + 3 * s + barH + (showMp ? 2 * s + 2.5f * s : 0);
+            var top = min.Y + MathF.Max(1f, (h - block) / 2f);
+
+            // name, right-aligned into the shared column
+            var colX = min.X + 4 * s + nameCol;
+            var name = Shown(m.Name, cfg);
+            while (name.Length > 3 && TextW(name, fs) > nameCol - 6 * s) name = name[..^2] + "…";
+            Outlined(dl, new Vector2(colX - 6 * s - TextW(name, fs), top + (sh - fs) / 2f - .5f * s), fs, new Vector4(.97f, .97f, 1f, fade), name);
+
+            // badge geometry
+            var br = sh * .78f * Math.Clamp(cfg.PartyIconScale, .6f, 1.4f);
+            var bc = new Vector2(colX + br * .85f, top + sh / 2f);
+
+            if (m.Away) { DrawAway(dl, m, slot, top, sh, bc, br, fs, numS, s, targeted, hover); return; }
+
+            // stat strip behind the badge, only as long as its numbers
+            var content = PairW(hpTxt, numS, "HP") + gap + (dead ? TextW("KO", numS) : showMp ? PairW(mpTxt, numS * .8f, "MP") : 0) + gap + PairW(lvTxt, numS * .8f, "LV")
+                          + (m.Afk ? gap + TextW("AWAY", numS * .72f) : 0);
+            var sMin = new Vector2(bc.X, top);
+            var sMax = new Vector2(bc.X + br + 6 * s + content + 10 * s, top + sh);
+            var team = new Vector4(0.10f, 0.20f, 0.52f, (hover ? .92f : .80f) * fade);
+            dl.AddRectFilled(sMin, sMax, U(team));
+            if (targeted) dl.AddRect(sMin, sMax, U(Gold, .9f), 0, ImDrawFlags.None, 1.6f * s);
+            dl.AddLine(new Vector2(sMin.X, sMax.Y - 1), new Vector2(sMax.X, sMax.Y - 1), U(Royal, fade), 2f * s);
+
+            // job badge: navy sphere with steel ring (gold when targeted), job icon inside
+            dl.AddCircleFilled(bc, br + 3 * s, U(targeted ? Gold : Steel, (targeted ? .35f : .2f) * fade), 28);
+            dl.AddCircleFilled(bc, br, U(new Vector4(.03f, .07f, .22f, fade)), 28);
+            if (m.JobId > 0)
+            {
+                var wrap = KingdomHeartsPlugin.Tp.GetFromGameIcon(new Dalamud.Interface.Textures.GameIconLookup(62000 + m.JobId)).GetWrapOrEmpty();
+                var ir = br * .80f;
+                dl.AddImage(wrap.Handle, bc - new Vector2(ir), bc + new Vector2(ir), Vector2.Zero, Vector2.One, U(new Vector4(1, 1, 1, fade)));
+            }
+            dl.AddCircle(bc, br, U(targeted ? Gold : Steel, fade), 28, targeted ? 2.4f * s : 1.6f * s);
+            if (slot > 0)
+            {
+                var sp = bc + new Vector2(-br * .95f, -br * .95f);
+                dl.AddCircleFilled(sp + new Vector2(4 * s, 5 * s), 5.5f * s, U(new Vector4(.02f, .04f, .12f, .95f)), 12);
+                Outlined(dl, sp + new Vector2(1.5f * s, -.5f * s), fs * .62f, Unit, slot.ToString(), .8f);
+            }
+
+            // numbers: HP, then MP (or KO), then LV
+            var ny = sMin.Y + 3f * s;
+            var after = Pair(dl, bc.X + br + 6 * s, ny, numS, hpTxt, "HP", fade);
+            if (dead) { Outlined(dl, new Vector2(after + gap, ny), numS, new Vector4(1f, .35f, .3f, 1f), "KO"); after += gap + TextW("KO", numS); }
+            else if (showMp) after = Pair(dl, after + gap, ny + numS * .14f, numS * .8f, mpTxt, "MP", fade);
+            after = Pair(dl, after + gap, ny + numS * .14f, numS * .8f, lvTxt, "LV", fade);
+            if (m.Afk) Outlined(dl, new Vector2(after + gap, ny + numS * .2f), numS * .72f, Gold, "AWAY", .8f);
+
+            // HP bar under the strip, same width (angled, player-HUD blue; red-orange below 25 %)
+            var hpF = m.MaxHp > 0 ? Math.Clamp(m.Hp / (float)m.MaxHp, 0f, 1f) : 0f;
+            var by0 = sMax.Y + 3 * s; var by1 = by0 + barH;
+            var slant = barH * .9f;
+            // bar length follows this member's max HP relative to the party's highest (never under 35 %)
+            var hx0 = bc.X + br * .4f;
+            var fullLen = Math.Clamp(cfg.PartyStripWidth, 120f, 320f) * s;   // longest bar (the party member with the most max HP)
+            var hx1 = hx0 + fullLen * Math.Clamp(cfg.PartyBarsByMaxHp ? hpShare : 1f, .35f, 1f);
+            void Quad(float a0, float a1, uint c) => dl.AddQuadFilled(new Vector2(a0 + slant, by0), new Vector2(a1 + slant, by0), new Vector2(a1, by1), new Vector2(a0, by1), c);
+            Quad(hx0, hx1 - slant, U(new Vector4(.02f, .05f, .14f, .9f * fade)));
+            if (hpF > 0)
+            {
+                var fx = hx0 + (hx1 - slant - hx0) * hpF;
+                Quad(hx0, fx, U(hpF < .25f ? new Vector4(1f, .40f, .22f, 1f) : new Vector4(.30f, .66f, 1f, 1f), fade));
+                dl.AddLine(new Vector2(hx0 + slant, by0 + .8f), new Vector2(fx + slant * .9f, by0 + .8f), U(new Vector4(1, 1, 1, .45f * fade)), 1f);
+            }
+            dl.AddLine(new Vector2(hx0 + slant, by0 - .5f), new Vector2(hx1, by0 - .5f), U(Steel, .5f * fade), 1f);
+
+            // thin violet MP bar under the HP bar
+            if (m.MaxMp > 0 && cfg.PartyShowMp)
+            {
+                var mpF = Math.Clamp(m.Mp / (float)m.MaxMp, 0f, 1f);
+                var mpY = by1 + 2 * s;
+                var mx1 = hx0 + (fullLen - slant) * Math.Clamp(cfg.PartyBarsByMaxHp ? mpShare : 1f, .35f, 1f);
+                dl.AddRectFilled(new Vector2(hx0, mpY), new Vector2(mx1, mpY + 2.5f * s), U(new Vector4(.02f, .05f, .14f, .9f * fade)));
+                dl.AddRectFilled(new Vector2(hx0, mpY), new Vector2(hx0 + (mx1 - hx0) * mpF, mpY + 2.5f * s), U(Violet, fade));
+            }
+
+            // gold cast bar along the strip's top edge while casting
+            if (cfg.PartyShowCast && m.Chara is { IsCasting: true } ch && ch.TotalCastTime > 0)
+            {
+                var cf = Math.Clamp(ch.CurrentCastTime / ch.TotalCastTime, 0f, 1f);
+                var cy = sMin.Y - 3 * s;
+                dl.AddRectFilled(new Vector2(sMin.X + sh * .4f, cy), new Vector2(sMax.X, cy + 2 * s), U(new Vector4(.05f, .05f, .1f, .8f)));
+                dl.AddRectFilled(new Vector2(sMin.X + sh * .4f, cy), new Vector2(sMin.X + sh * .4f + (sMax.X - sMin.X - sh * .4f) * cf, cy + 2 * s), U(Gold));
+            }
+
+            // ---- status effects to the right of the row, like the game's list
+            if (cfg.PartyShowStatuses && m.Statuses != null) DrawStatuses(dl, m.Statuses, new Vector2(MathF.Max(sMax.X, hx0 + fullLen) + 12 * s, min.Y + h * .12f), h * .62f, s, fs);   // right after this member's stats
+        }
+
+        /// <summary>A member in another area: dimmed badge (last known job, dashed ring, arrow) and the zone they're in.</summary>
+        private static void DrawAway(ImDrawListPtr dl, Member m, int slot, float top, float sh, Vector2 bc, float br, float fs, float numS, float s, bool targeted, bool hover)
+        {
+            var zone = string.IsNullOrWhiteSpace(m.Zone) ? "another area" : m.Zone;
+            var tagS = numS * .72f;
+            var tag = m.Afk ? "AWAY" : "";
+            var content = (tag.Length > 0 ? TextW(tag, tagS) + 8 * s : 0) + TextW(zone, numS * .9f) + (m.Level > 0 ? 10 * s + TextW(m.Level.ToString(), numS * .8f) + 2 + TextW("LV", numS * .8f * .64f) : 0);
+            var sMin = new Vector2(bc.X, top);
+            var sMax = new Vector2(bc.X + br + 6 * s + content + 12 * s, top + sh);
+
+            // muted strip with a dashed underline (not on the pitch right now)
+            dl.AddRectFilled(sMin, sMax, U(new Vector4(0.08f, 0.12f, 0.26f, hover ? .80f : .62f)));
+            if (targeted) dl.AddRect(sMin, sMax, U(Gold, .7f), 0, ImDrawFlags.None, 1.4f * s);
+            for (var x = sMin.X; x < sMax.X; x += 9 * s)
+                dl.AddLine(new Vector2(x, sMax.Y - 1), new Vector2(MathF.Min(x + 5 * s, sMax.X), sMax.Y - 1), U(Royal, .8f), 2f * s);
+
+            // badge: dimmed job icon, dashed steel ring
+            dl.AddCircleFilled(bc, br, U(new Vector4(.03f, .06f, .16f, 1f)), 28);
+            if (m.JobId > 0)
+            {
+                var wrap = KingdomHeartsPlugin.Tp.GetFromGameIcon(new Dalamud.Interface.Textures.GameIconLookup(62000 + m.JobId)).GetWrapOrEmpty();
+                var ir = br * .80f;
+                dl.AddImage(wrap.Handle, bc - new Vector2(ir), bc + new Vector2(ir), Vector2.Zero, Vector2.One, U(new Vector4(.75f, .8f, .95f, .45f)));
+            }
+            const int dashes = 14;
+            for (var i = 0; i < dashes; i++)
+            {
+                var a0 = i * MathF.Tau / dashes; var a1 = a0 + MathF.Tau / dashes * .55f;
+                dl.PathArcTo(bc, br, a0, a1, 4);
+                dl.PathStroke(U(Steel, .75f), ImDrawFlags.None, 1.5f * s);
+            }
+            // small "away" arrow on the badge (pointing out of the circle)
+            var ap = bc + new Vector2(br * .72f, -br * .72f);
+            dl.AddCircleFilled(ap, 5.5f * s, U(new Vector4(.02f, .04f, .12f, .95f)), 12);
+            dl.AddTriangleFilled(ap + new Vector2(-2.5f * s, 2.5f * s), ap + new Vector2(3f * s, -3f * s), ap + new Vector2(3f * s, 1.5f * s), U(Unit));
+            dl.AddTriangleFilled(ap + new Vector2(-2.5f * s, 2.5f * s), ap + new Vector2(3f * s, -3f * s), ap + new Vector2(-1.5f * s, -3f * s), U(Unit));
+            if (slot > 0)
+            {
+                var sp = bc + new Vector2(-br * .95f, -br * .95f);
+                dl.AddCircleFilled(sp + new Vector2(4 * s, 5 * s), 5.5f * s, U(new Vector4(.02f, .04f, .12f, .95f)), 12);
+                Outlined(dl, sp + new Vector2(1.5f * s, -.5f * s), fs * .62f, Unit, slot.ToString(), .8f);
+            }
+
+            // AWAY  Zone Name   92 LV
+            var x0 = bc.X + br + 6 * s; var ny = sMin.Y + 3f * s;
+            if (tag.Length > 0) { Outlined(dl, new Vector2(x0, ny + numS * .2f), tagS, Gold, tag, .8f); x0 += TextW(tag, tagS) + 8 * s; }
+            Outlined(dl, new Vector2(x0, ny + numS * .05f), numS * .9f, new Vector4(.78f, .86f, 1f, 1f), zone, .9f);
+            x0 += TextW(zone, numS * .9f);
+            if (m.Level > 0) Pair(dl, x0 + 10 * s, ny + numS * .14f, numS * .8f, m.Level.ToString(), "LV", .7f);
+        }
+
+        private static void DrawStatuses(ImDrawListPtr dl, StatusList statuses, Vector2 p, float ih, float s, float fs)
+        {
+            var me = KingdomHeartsPlugin.Ot.LocalPlayer?.EntityId ?? 0;
+            var iw = ih * 24f / 32f;
+            var x = p.X; var shown = 0;
+            var list = new List<(uint icon, float time, bool mine, bool debuff)>();
+            foreach (var st in statuses)
+            {
+                if (st == null || st.StatusId == 0) continue;
+                var data = st.GameData.Value;
+                if (data.Icon == 0) continue;
+                list.Add((data.Icon + (data.MaxStacks > 0 && st.Param > 1 ? (uint)st.Param - 1 : 0), st.RemainingTime, st.SourceId == me, data.StatusCategory == 2));
+            }
+            list.Sort((a, b) => a.mine != b.mine ? (a.mine ? -1 : 1) : a.debuff != b.debuff ? (a.debuff ? -1 : 1) : 0);
+            foreach (var (icon, time, mine, _) in list)
+            {
+                if (shown++ >= Math.Clamp(Cfg.PartyMaxStatuses, 1, 20)) break;
+                var wrap = KingdomHeartsPlugin.Tp.GetFromGameIcon(new Dalamud.Interface.Textures.GameIconLookup(icon)).GetWrapOrEmpty();
+                dl.AddImage(wrap.Handle, new Vector2(x, p.Y), new Vector2(x + iw, p.Y + ih), Vector2.Zero, Vector2.One, 0xffffffff);
+                if (mine) dl.AddLine(new Vector2(x + 1, p.Y + ih + 1.2f), new Vector2(x + iw - 1, p.Y + ih + 1.2f), U(Cyan), 1.6f * s);
+                if (time > 0.05f)
+                {
+                    var t = time >= 60 ? $"{MathF.Ceiling(time / 60f)}m" : $"{MathF.Ceiling(time)}";
+                    var ts = fs * .78f;
+                    Outlined(dl, new Vector2(x + (iw - TextW(t, ts)) / 2f, p.Y + ih + 1.5f * s), ts, mine ? Cyan : new Vector4(.95f, .95f, 1f, 1f), t, .8f);
+                }
+                x += iw + 2 * s;
+            }
+        }
+    }
+}

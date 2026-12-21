@@ -1,0 +1,27 @@
+[
+  {
+    "Author": "SYN.exe",
+    "Name": "Blitz HUD (FFXIV UI Overhaul)",
+    "InternalName": "BlitzHUD",
+    "AssemblyVersion": "1.0.0.0",
+    "TestingAssemblyVersion": "1.0.0.0",
+    "Punchline": "An FFXIV UI overhaul for Tetsuya Nomura fans, themed on Blitzball.",
+    "Description": "An FFXIV UI overhaul for Tetsuya Nomura fans, themed on Blitzball: the Kingdom Hearts HP ring and command menu rebuilt in the style of Final Fantasy X's Blitzball broadcasts, plus a Blitzball-style target gauge, party list, quest tracker, minimap match clock, Sphere Grid menu dock and speech bubbles.\n\nBuilt on and inspired by:\n- Kingdom Hearts UI Bars: https://github.com/Arrenton/KingdomHeartsPlugin\n- Chat 2 by Anna, maintained by Infiziert90 (EUPL-1.2): https://github.com/Infiziert90/ChatTwo\n- KH Command UI by Ria\n- Blitzball broadcast references: https://www.youtube.com/watch?v=BURjzwpnlTA and https://www.youtube.com/watch?v=MqM_OYYiC50\n\nUnofficial fan project. Final Fantasy X, Final Fantasy XIV and Kingdom Hearts belong to Square Enix (Kingdom Hearts with Disney). Not affiliated with or endorsed by them.",
+    "ApplicableVersion": "any",
+    "RepoUrl": "https://github.com/projectsynofficial-hub/BlitzHUD",
+    "Tags": [
+      "ui",
+      "healthbar",
+      "hp bar",
+      "kingdom hearts",
+      "blitzball",
+      "ffx"
+    ],
+    "DalamudApiLevel": 15,
+    "DownloadLinkInstall": "https://github.com/projectsynofficial-hub/BlitzHUD/releases/latest/download/latest.zip",
+    "DownloadLinkTesting": "https://github.com/projectsynofficial-hub/BlitzHUD/releases/latest/download/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/projectsynofficial-hub/BlitzHUD/releases/latest/download/latest.zip",
+    "IsHide": false,
+    "IsTestingExclusive": false
+  }
+]
