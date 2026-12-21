@@ -64,10 +64,7 @@ public class SendHandler
                     if (target.ContentId == 0)
                     {
                         trimmed = $"/tell {target.ToTargetString()} {trimmed}";
-                        var tellBytes = Encoding.UTF8.GetBytes(trimmed);
-                        AutoTranslate.ReplaceWithPayload(ref tellBytes);
-
-                        ChatBox.SendMessageUnsafe(tellBytes);
+                        SendLine(trimmed);
 
                         activeTab.CurrentChannel.ResetTempChannel();
                         chatInput = string.Empty;
@@ -81,10 +78,30 @@ public class SendHandler
                         if (reason == TellReason.Reply && GameFunctions.GameFunctions.GetFriends().Any(friend => friend.ContentId == target.ContentId))
                             reason = TellReason.Friend;
 
-                        var tellBytes = Encoding.UTF8.GetBytes(trimmed);
-                        AutoTranslate.ReplaceWithPayload(ref tellBytes);
+                        // Blitz Chat: long tells go out as several posts.
+                        var tellParts = Plugin.Config.SplitLongMessages && MessageSplitter.Bytes(trimmed) > MessageSplitter.MaxBytes
+                            ? MessageSplitter.SplitBody(trimmed, MessageSplitter.MaxBytes, Plugin.Config.SplitMarker)
+                            : [trimmed];
 
-                        Plugin.Functions.Chat.SendTell(reason, target.ContentId, target.Name, (ushort) world.RowId, tellBytes, trimmed);
+                        var functions = Plugin.Functions;
+                        var contentId = target.ContentId;
+                        var name = target.Name;
+                        var worldId = (ushort) world.RowId;
+                        for (var i = 0; i < tellParts.Count; i++)
+                        {
+                            var part = tellParts[i];
+                            void SendPart()
+                            {
+                                var tellBytes = Encoding.UTF8.GetBytes(part);
+                                AutoTranslate.ReplaceWithPayload(ref tellBytes);
+                                functions.Chat.SendTell(reason, contentId, name, worldId, tellBytes, part);
+                            }
+
+                            if (i == 0)
+                                SendPart();
+                            else
+                                ChatQueue.Enqueue(SendPart, Plugin.Config.SplitDelayMs);
+                        }
                     }
 
                     activeTab.CurrentChannel.ResetTempChannel();
@@ -98,14 +115,36 @@ public class SendHandler
                     trimmed = $"{activeTab.CurrentChannel.Channel.Prefix()} {trimmed}";
             }
 
-            var bytes = Encoding.UTF8.GetBytes(trimmed);
-            AutoTranslate.ReplaceWithPayload(ref bytes);
-
-            ChatBox.SendMessageUnsafe(bytes);
+            SendLine(trimmed);
         }
 
         activeTab.CurrentChannel.ResetTempChannel();
         chatInput = string.Empty;
+    }
+
+    /// <summary>Blitz Chat: sends a chat line, splitting it into several posts when it is over the game's limit.</summary>
+    private void SendLine(string line)
+    {
+        var parts = Plugin.Config.SplitLongMessages
+            ? MessageSplitter.SplitLine(line, Plugin.Config.SplitMarker)
+            : null;
+
+        if (parts == null || parts.Count <= 1)
+        {
+            SendRaw(line);
+            return;
+        }
+
+        SendRaw(parts[0]);
+        foreach (var part in parts.Skip(1))
+            ChatQueue.Enqueue(() => SendRaw(part), Plugin.Config.SplitDelayMs);
+    }
+
+    private static void SendRaw(string line)
+    {
+        var bytes = Encoding.UTF8.GetBytes(line);
+        AutoTranslate.ReplaceWithPayload(ref bytes);
+        ChatBox.SendMessageUnsafe(bytes);
     }
 
     private bool HasTranslationCommand(string trimmed)

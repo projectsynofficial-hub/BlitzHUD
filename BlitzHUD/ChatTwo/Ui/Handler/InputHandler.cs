@@ -98,9 +98,27 @@ public class InputHandler
             {
                 var flags = InputFlags | (!isChatEnabled ? ImGuiInputTextFlags.ReadOnly : ImGuiInputTextFlags.None);
                 ImGui.SetNextItemWidth(inputWidth);
-                ImGui.InputTextWithHint("##chat2-input", isChatEnabled ? "": Language.ChatLog_DisabledInput, ref ChatInput, 500, flags, Callback);
+                var maxBytes = Plugin.Config.SplitLongMessages ? MessageSplitter.InputBufferBytes : 500;
+                ImGui.InputTextWithHint("##chat2-input", isChatEnabled ? "": Language.ChatLog_DisabledInput, ref ChatInput, maxBytes, flags, Callback);
             }
             var inputActive = ImGui.IsItemActive();
+
+            // Blitz Chat: show how many posts a long message will be sent as.
+            if (Plugin.Config.SplitLongMessages && ChatInput.Length > 200)
+            {
+                var posts = MessageSplitter.EstimatePosts(ChatInput, Plugin.Config.SplitMarker);
+                if (posts > 1)
+                {
+                    var min = ImGui.GetItemRectMin();
+                    var max = ImGui.GetItemRectMax();
+                    var label = $"{posts} posts";
+                    var size = ImGui.CalcTextSize(label);
+                    var pos = new Vector2(max.X - size.X - 8 * ImGuiHelpers.GlobalScale, min.Y + (max.Y - min.Y - size.Y) / 2);
+                    var drawList = ImGui.GetWindowDrawList();
+                    drawList.AddRectFilled(pos - new Vector2(5, 1), pos + size + new Vector2(5, 1), 0xD0301A0Au, 4f);
+                    drawList.AddText(pos, 0xFFF2D27Au, label);
+                }
+            }
             InputFocused = isChatEnabled && inputActive;
 
             var tooltipDraw = Plugin.Config.PreviewPosition is PreviewPosition.Tooltip && Plugin.InputPreview.IsDrawable;

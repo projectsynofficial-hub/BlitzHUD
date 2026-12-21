@@ -88,6 +88,9 @@ public class Configuration : IPluginConfiguration
     public bool CollapseKeepUniqueLinks;
     public bool PlaySounds = true;
     public bool KeepInputFocus = true;
+    public bool SplitLongMessages = true;   // Blitz Chat: send long messages as several posts
+    public bool SplitMarker = true;         // add "(1/3)" to each post
+    public int SplitDelayMs = 1000;         // gap between posts
     public int MaxLinesToRender = 10_000; // 1-10000
     public bool Use24HourClock;
 
@@ -183,6 +186,9 @@ public class Configuration : IPluginConfiguration
         CollapseKeepUniqueLinks = other.CollapseKeepUniqueLinks;
         PlaySounds = other.PlaySounds;
         KeepInputFocus = other.KeepInputFocus;
+        SplitLongMessages = other.SplitLongMessages;
+        SplitMarker = other.SplitMarker;
+        SplitDelayMs = other.SplitDelayMs;
         MaxLinesToRender = other.MaxLinesToRender;
         Use24HourClock = other.Use24HourClock;
         ShowEmotes = other.ShowEmotes;

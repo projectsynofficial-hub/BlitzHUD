@@ -58,5 +58,19 @@ public sealed class Miscellaneous(Configuration mutable) : ISettingsTab
         ImGui.Checkbox(Language.Options_SortAutoTranslate_Name, ref Mutable.SortAutoTranslate);
         ImGuiUtil.HelpText(Language.Options_SortAutoTranslate_Description);
         ImGui.Spacing();
+
+        ImGui.Checkbox("Split long messages", ref Mutable.SplitLongMessages);
+        ImGuiUtil.HelpText("Keep typing past the game's limit. Blitz Chat sends the message as several posts, cut at sentence ends or between words, with the same channel (/em, /p, /tell...) on each.");
+        ImGui.Spacing();
+
+        if (Mutable.SplitLongMessages)
+        {
+            ImGui.Checkbox("Number the posts, e.g. (1/3)", ref Mutable.SplitMarker);
+            ImGui.Spacing();
+
+            if (ImGuiUtil.InputIntVertical("Delay between posts (ms)", "Time between each post. Too short and the game's spam filter may drop some. 1000 is safe.", ref Mutable.SplitDelayMs, 100, 500))
+                Mutable.SplitDelayMs = Math.Clamp(Mutable.SplitDelayMs, 300, 5000);
+            ImGui.Spacing();
+        }
     }
 }

@@ -154,6 +154,9 @@ public static class EmoteCache
             else
             {
                 var content = await ServerCore.HttpClient.GetAsync(EmotePath.Format(emote.Id));
+                if (!content.IsSuccessStatusCode)
+                    return []; // don't cache an error page as an image
+
                 RawData = await content.Content.ReadAsByteArrayAsync();
 
                 await using var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.Read);
@@ -182,13 +185,27 @@ public static class EmoteCache
                 if (image.Length <= 0)
                     return;
 
-                Texture = await Plugin.TextureProvider.CreateFromImageAsync(image);
+                try
+                {
+                    Texture = await Plugin.TextureProvider.CreateFromImageAsync(image);
+                }
+                catch
+                {
+                    // Windows can't decode some formats (e.g. WebP/AVIF without codecs); decode it ourselves.
+                    using var img = Image.Load<Rgba32>(image);
+                    var buffer = new byte[4 * img.Width * img.Height];
+                    img.CopyPixelDataTo(buffer);
+                    Texture = await Plugin.TextureProvider.CreateFromRawAsync(RawImageSpecification.Rgba32(img.Width, img.Height), buffer);
+                }
+
                 IsLoaded = true;
             }
             catch (Exception ex)
             {
                 Failed = true;
-                Plugin.Log.Error(ex, $"Unable to load {emote.Code} with id {emote.Id}");
+                // A single emote that can't be shown is harmless: drop its cached file and log quietly.
+                try { File.Delete(Path.Join(Plugin.Interface.ConfigDirectory.FullName, "EmoteCacheV1", $"{emote.Id}.{emote.ImageType}")); } catch { }
+                Plugin.Log.Warning($"Blitz Chat: skipped emote {emote.Code} ({emote.Id}): {ex.GetBaseException().Message}");
             }
         }
 
@@ -278,7 +295,8 @@ public static class EmoteCache
             catch (Exception ex)
             {
                 Failed = true;
-                Plugin.Log.Error(ex, $"Unable to load {emote.Code} with id {emote.Id}");
+                try { File.Delete(Path.Join(Plugin.Interface.ConfigDirectory.FullName, "EmoteCacheV1", $"{emote.Id}.{emote.ImageType}")); } catch { }
+                Plugin.Log.Warning($"Blitz Chat: skipped animated emote {emote.Code} ({emote.Id}): {ex.GetBaseException().Message}");
             }
         }
     }
