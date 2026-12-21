@@ -266,7 +266,7 @@ namespace KingdomHeartsPlugin.UIElements.Command
         private void UpdateStacking(Settings cfg)
         {
             if (!cfg.HotbarStack) { Unstack(); return; }
-            var y = cfg.HotbarStackY;
+            var cursor = cfg.HotbarStackY;   // top edge of the next slab
             for (var n = 0; n < 4; n++)
             {
                 var addon = KingdomHeartsPlugin.Gui.GetAddonByName(Bars[n], 1);
@@ -274,11 +274,25 @@ namespace KingdomHeartsPlugin.UIElements.Command
                 var unit = (AtkUnitBase*)addon.Address;
                 if (((AddonActionBarBase*)unit)->DragDropInProgress) return;   // never move a bar mid-drag
                 if (!_original.TryGetValue(n, out var o) || o.addon != addon.Address) _original[n] = (addon.Address, unit->X, unit->Y);
-                var h = unit->RootNode != null ? unit->RootNode->Height * unit->Scale : 60f;
                 var slide = n == _selected ? cfg.HotbarSlide : 0f;
+                // stack by the slabs themselves (slots + padding), not the game window's height, so a 0 px gap means touching slabs
+                var s = MathF.Max(.6f, unit->Scale) * Math.Clamp(cfg.HotbarRailScale, .6f, 1.6f);
+                var pad = 5f * s;
+                float y, next;
+                if (unit->RootNode != null && SlotBounds(unit, out var mn, out var mx))
+                {
+                    var offTop = mn.Y - unit->RootNode->ScreenY; var offBottom = mx.Y - unit->RootNode->ScreenY;
+                    y = cursor + pad - offTop;
+                    next = y + offBottom + pad + cfg.HotbarStackGap;
+                }
+                else
+                {
+                    y = cursor;
+                    next = cursor + (unit->RootNode != null ? unit->RootNode->Height * unit->Scale : 60f) + cfg.HotbarStackGap;
+                }
                 var tx = (short)MathF.Round(cfg.HotbarStackX + slide); var ty = (short)MathF.Round(y);
                 if (unit->X != tx || unit->Y != ty) unit->SetPosition(tx, ty);
-                y += h + cfg.HotbarStackGap;
+                cursor = next;
             }
         }
 
