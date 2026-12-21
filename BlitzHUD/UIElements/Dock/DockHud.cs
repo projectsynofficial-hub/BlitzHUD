@@ -70,7 +70,9 @@ namespace KingdomHeartsPlugin.UIElements.Dock
 
         private void OnAddonSetup(AddonEvent type, AddonArgs args)
         {
-            if (!Cfg.DockEnabled || _dockMax.X <= _dockMin.X || args.AddonName == "_MainCommand") return;
+            // only ever touch real pop-up menus: never full-screen layers like NamePlate (that moved everyone's names down)
+            if (Array.IndexOf(MenuAddons, args.AddonName) < 0) return;
+            if (!Cfg.DockEnabled || _dockMax.X <= _dockMin.X) return;
             var mouse = ImGui.GetIO().MousePos;
             if (mouse.X < _dockMin.X || mouse.X > _dockMax.X || mouse.Y < _dockMin.Y || mouse.Y > _dockMax.Y) return;
             var u = (AtkUnitBase*)args.Addon.Address;
@@ -91,6 +93,13 @@ namespace KingdomHeartsPlugin.UIElements.Dock
             var top = u->RootNode->ScreenY;
             if (top < want && top > _dockMin.Y - 40)   // opened at/under the dock and too close
                 u->SetPosition(u->X, (short)MathF.Round(u->Y + (want - top)));
+        }
+
+        /// <summary>Puts the game's name-plate layer back at the top-left if an earlier version nudged it.</summary>
+        private static void ResetNamePlates()
+        {
+            var np = Addon("NamePlate");
+            if (np != null && (np->X != 0 || np->Y != 0)) np->SetPosition(0, 0);
         }
 
         public void Dispose()
@@ -161,6 +170,7 @@ namespace KingdomHeartsPlugin.UIElements.Dock
 
             var dl = ImGui.GetBackgroundDrawList();
             if (cfg.DockEnabled && dock != null && dock->IsVisible) { DrawDock(dl, dock, cfg); WatchMenus(); NudgePopup(); }
+            ResetNamePlates();
             if (cfg.XpEnabled && exp != null && exp->IsVisible) DrawXp(dl, exp, cfg);
         }
 
