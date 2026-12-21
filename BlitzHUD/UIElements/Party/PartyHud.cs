@@ -141,12 +141,48 @@ namespace KingdomHeartsPlugin.UIElements.Party
                           ?? members.FirstOrDefault(x => Abbrev(x.Name).Any(text.Contains));
                     if (who != null) slot = SlotFrom(text);
                 }
+                // not in the party data (cross-world parties, or someone the data hasn't caught up with yet):
+                // read the name off the row itself and look the player up nearby, so nobody goes missing
+                for (var j = 0; j < cm->NodeListCount && who == null; j++)
+                {
+                    var c = cm->NodeList[j];
+                    if (c == null || c->Type != NodeType.Text) continue;
+                    var text = NodeText((AtkTextNode*)c);
+                    var mm = RowName.Match(text);
+                    if (!mm.Success) continue;
+                    who = FromWorld(mm.Groups[1].Value.Trim());
+                    slot = SlotFrom(text);
+                }
                 if (who == null) continue;
                 var sc = ChainScale(n);
                 var min = new Vector2(n->ScreenX, n->ScreenY);
                 rows.Add((min, min + new Vector2(n->Width * sc, n->Height * sc), who, slot));
             }
             return rows.OrderBy(r => r.Item1.Y).ToList();
+        }
+
+        // "Lv92 Nova Blitz" / "Lv 92 N. Blitz" (with any slot glyphs around it)
+        private static readonly System.Text.RegularExpressions.Regex RowName =
+            new(@"Lv\s*\d+\s*([A-Z][A-Za-z'\-]*\.?\s[A-Z][A-Za-z'\-]*\.?)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>A party member the party data doesn't list: filled from the player nearby, else shown as away.</summary>
+        private static Member FromWorld(string name)
+        {
+            foreach (var o in KingdomHeartsPlugin.Ot)
+            {
+                if (o is not Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter pc) continue;
+                var n = pc.Name.TextValue;
+                if (n != name && !Abbrev(n).Contains(name)) continue;
+                if (pc.ClassJob.RowId > 0) Known[n] = (pc.ClassJob.RowId, pc.Level);
+                return new Member
+                {
+                    Name = n, Level = pc.Level, Hp = pc.CurrentHp, MaxHp = pc.MaxHp, Mp = pc.CurrentMp, MaxMp = pc.MaxMp,
+                    JobId = pc.ClassJob.RowId, EntityId = pc.EntityId, Statuses = pc.StatusList, Chara = pc, Afk = IsAfk(pc),
+                };
+            }
+            var away = new Member { Name = name, Away = true, Zone = "" };
+            if (Known.TryGetValue(name, out var k)) { away.JobId = k.job; away.Level = k.level; }
+            return away;
         }
 
         /// <summary>The game's abbreviated name styles: "N. Blitz", "Nova B.", "N. B.".</summary>
