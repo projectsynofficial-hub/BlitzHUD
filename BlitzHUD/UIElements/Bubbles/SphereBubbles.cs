@@ -37,6 +37,7 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
             public List<Seg> Segs = new();
             public long Born;
             public float Life;   // seconds
+            public Dice.Roll? Roll;   // a /roll line: drawn as a dice card
         }
 
         private readonly object _lock = new();
@@ -113,6 +114,7 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
                 };
                 text = Clean(text);
                 if (text.Length == 0) return;
+                var roll = kind == Kind.Emote ? null : Dice.Parse(text);
 
                 var bubble = new Bubble
                 {
@@ -121,7 +123,8 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
                     Name = kind == Kind.Emote || !cfg.BubbleNames ? "" : speaker.Name.TextValue,
                     Segs = kind == Kind.Emote ? EmoteSegments(text) : (cfg.BubbleAsteriskItalic ? AsteriskSegments(text) : new List<Seg> { new() { Text = text } }),
                     Born = Environment.TickCount64,
-                    Life = Math.Clamp(cfg.BubbleSeconds + text.Length * 0.05f, cfg.BubbleSeconds, cfg.BubbleSeconds + 8f),
+                    Life = roll != null ? cfg.BubbleSeconds + 4f : Math.Clamp(cfg.BubbleSeconds + text.Length * 0.05f, cfg.BubbleSeconds, cfg.BubbleSeconds + 8f),
+                    Roll = roll,
                 };
 
                 lock (_lock)
@@ -366,6 +369,7 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
         /// <summary>Draws one bubble whose tail tip (or bottom edge) sits at <paramref name="bottom"/>. Returns its height.</summary>
         private float DrawBubble(ImDrawListPtr dl, Bubble b, Vector2 bottom, float alpha, bool tail, Settings cfg)
         {
+            if (b.Roll != null) return DrawRoll(dl, b, b.Roll, bottom, alpha, cfg);
             var px = _fontPx;
             var maxW = Math.Max(120f, cfg.BubbleMaxWidth);
             var padX = px * 0.75f; var padY = px * 0.5f;
@@ -465,5 +469,97 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
 
             return h2 + tailH;
         }
-    }
+    
+        /// <summary>A /roll result: a dice card with the big total in stat-strip orange (gold for a natural 20, red for a natural 1).</summary>
+        private float DrawRoll(ImDrawListPtr dl, Bubble b, Dice.Roll roll, Vector2 bottom, float alpha, Settings cfg)
+        {
+            var px = _fontPx;
+            var padX = px * 0.75f; var padY = px * 0.5f;
+            uint C(Vector4 c, float m = 1f) => ImGui.GetColorU32(c with { W = c.W * alpha * m });
+            var op = Math.Clamp(cfg.BubbleOpacity, 0.1f, 1f);
+            var orange = new Vector4(1f, 0.58f, 0.16f, 1f); var teal = new Vector4(0.35f, 0.85f, 0.80f, 1f);
+            var gold = new Vector4(1f, 0.84f, 0.30f, 1f); var red = new Vector4(1f, 0.32f, 0.30f, 1f);
+            var totalCol = roll.Nat20 ? gold : roll.Nat1 ? red : orange;
+
+            var head = (b.Name.Length > 0 ? b.Name : "") ;
+            var expr = roll.Expr + (roll.Label.Length > 0 ? "  " + roll.Label : "");
+            var detail = roll.Dice + (roll.Mod != 0 ? (roll.Mod > 0 ? " +" : " ") + roll.Mod : "");
+            var badge = roll.Nat20 ? "NAT 20!" : roll.Nat1 ? "NAT 1" : "";
+            var totalTxt = roll.Total.ToString();
+            var big = px * 2.1f; var small = px * 0.72f;
+
+            float headW, exprW, detW, totW, badgeW, fs;
+            using (_regular!.Push())
+            {
+                fs = ImGui.GetFontSize();
+                headW = head.Length > 0 ? ImGui.CalcTextSize(head).X : 0f;
+                exprW = ImGui.CalcTextSize(expr).X * small / fs;
+                detW = ImGui.CalcTextSize(detail).X * small / fs;
+                totW = ImGui.CalcTextSize(totalTxt).X * big / fs;
+                badgeW = badge.Length > 0 ? ImGui.CalcTextSize(badge).X * small / fs : 0f;
+            }
+            var die = big * 0.9f;   // d20 emblem
+            var rowW = die + px * 0.45f + totW + px * 0.45f + MathF.Max(detW, badgeW);
+            var w2 = MathF.Max(MathF.Max(headW, exprW), rowW) + padX * 2;
+            var headH = head.Length > 0 ? px * 1.05f : 0f;
+            var h2 = padY * 2 + headH + small * 1.2f + big * 1.05f;
+            var min = new Vector2(MathF.Round(bottom.X - w2 / 2), MathF.Round(bottom.Y - h2));
+            var max = min + new Vector2(w2, h2);
+            var r = MathF.Max(3f, px * 0.25f); var bevel = MathF.Max(2f, px * 0.14f);
+
+            // same silver-framed FF7 box as the speech bubbles
+            dl.AddRectFilled(min + new Vector2(3, 4), max + new Vector2(3, 4), C(new Vector4(0, 0, 0, 0.45f * op)), r);
+            dl.AddRectFilled(min, max, C(new Vector4(0.80f, 0.82f, 0.88f, op)), r);
+            dl.AddRect(min, max, C(new Vector4(0.30f, 0.31f, 0.38f, op)), r, ImDrawFlags.None, 1f);
+            var inMin = min + new Vector2(bevel); var inMax = max - new Vector2(bevel);
+            dl.AddRectFilledMultiColor(inMin, inMax,
+                C(new Vector4(0.17f, 0.24f, 0.74f, op)), C(new Vector4(0.09f, 0.13f, 0.52f, op)),
+                C(new Vector4(0.01f, 0.02f, 0.20f, op)), C(new Vector4(0.05f, 0.08f, 0.36f, op)));
+            if (roll.Nat20 || roll.Nat1)
+                dl.AddRect(inMin, inMax, C(totalCol, 0.85f), r * 0.5f, ImDrawFlags.None, 2f);
+
+            var shadow = C(new Vector4(0, 0, 0, 0.85f));
+            var y = min.Y + padY;
+            using (_regular!.Push())
+            {
+                var f = ImGui.GetFont();
+                if (head.Length > 0)
+                {
+                    var hp = new Vector2(min.X + padX, y);
+                    dl.AddText(hp + new Vector2(1, 1), shadow, head);
+                    dl.AddText(hp, C(new Vector4(0.97f, 0.97f, 1f, 1f)), head);
+                    y += headH;
+                }
+                var ep = new Vector2(min.X + padX, y);
+                dl.AddText(f, small, ep + new Vector2(1, 1), shadow, expr);
+                dl.AddText(f, small, ep, C(teal), expr);
+                y += small * 1.2f;
+
+                // d20 emblem: a hexagon with an inner triangle
+                var dc = new Vector2(min.X + padX + die / 2f, y + big * 0.52f); var dr = die * 0.5f;
+                for (var k = 0; k < 6; k++) { var a = -MathF.PI / 2 + k * MathF.PI / 3; dl.PathLineTo(dc + new Vector2(MathF.Cos(a), MathF.Sin(a)) * dr); }
+                dl.PathFillConvex(C(new Vector4(0.06f, 0.10f, 0.32f, 1f)));
+                for (var k = 0; k < 6; k++) { var a = -MathF.PI / 2 + k * MathF.PI / 3; dl.PathLineTo(dc + new Vector2(MathF.Cos(a), MathF.Sin(a)) * dr); }
+                dl.PathStroke(C(totalCol), ImDrawFlags.Closed, MathF.Max(1.5f, px * 0.1f));
+                var t0 = dc + new Vector2(0, -dr * 0.62f); var t1 = dc + new Vector2(dr * 0.56f, dr * 0.34f); var t2 = dc + new Vector2(-dr * 0.56f, dr * 0.34f);
+                dl.AddTriangle(t0, t1, t2, C(totalCol, 0.8f), MathF.Max(1f, px * 0.07f));
+
+                // big total with a dark outline, then the breakdown
+                var tp = new Vector2(dc.X + dr + px * 0.45f, y);
+                foreach (var o in new[] { new Vector2(-1.5f, 0), new Vector2(1.5f, 0), new Vector2(0, -1.5f), new Vector2(0, 2f) })
+                    dl.AddText(f, big, tp + o, C(new Vector4(0.02f, 0.03f, 0.10f, 0.95f)), totalTxt);
+                dl.AddText(f, big, tp, C(totalCol), totalTxt);
+                var bx = tp.X + totW + px * 0.45f;
+                if (badge.Length > 0)
+                {
+                    dl.AddText(f, small, new Vector2(bx, y + big * 0.12f) + new Vector2(1, 1), shadow, badge);
+                    dl.AddText(f, small, new Vector2(bx, y + big * 0.12f), C(totalCol), badge);
+                }
+                var dp = new Vector2(bx, y + big * (badge.Length > 0 ? 0.55f : 0.35f));
+                dl.AddText(f, small, dp + new Vector2(1, 1), shadow, detail);
+                dl.AddText(f, small, dp, C(new Vector4(0.85f, 0.92f, 1f, 1f)), detail);
+            }
+            return h2;
+        }
+}
 }

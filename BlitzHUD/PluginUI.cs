@@ -90,11 +90,11 @@ namespace KingdomHeartsPlugin
             // There are other ways to do this, but it is generally best to keep the number of
             // draw delegates as low as possible.
 
-            try { _targetHud?.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Target HUD draw failed"); }
-            try { _hotbars.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Hotbar styling draw failed"); }
-            try { _matchClock.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Match clock draw failed"); }
-            try { _dock.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Command dock / XP draw failed"); }
-            try { _party.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Party list draw failed"); }
+            try { Yielding(() => _targetHud?.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Target HUD draw failed"); }
+            try { Yielding(() => _hotbars.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Hotbar styling draw failed"); }
+            try { Yielding(() => _matchClock.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Match clock draw failed"); }
+            try { Yielding(() => _dock.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Command dock / XP draw failed"); }
+            try { Yielding(() => _party.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Party list draw failed"); }
             try { _tracker.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Quest tracker draw failed"); }
             try { _bubbles.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Sphere Bubbles draw failed"); }
             _chatFrame.Draw();
@@ -963,6 +963,15 @@ namespace KingdomHeartsPlugin
             var sw = Configuration.PartyStripWidth; if (ImGui.SliderFloat("Longest HP bar##PL", ref sw, 120f, 320f, "%.0f")) Configuration.PartyStripWidth = sw;
             var bym = Configuration.PartyBarsByMaxHp; if (ImGui.Checkbox("Bar length follows each member's max HP / MP##PL", ref bym)) Configuration.PartyBarsByMaxHp = bym;
             ImGui.EndTabItem();
+        }
+
+        /// <summary>Draws an overlay into the background list, then fades it if a game right-click menu is open over it.</summary>
+        private static void Yielding(Action draw)
+        {
+            var bg = ImGui.GetBackgroundDrawList();
+            var start = bg.VtxBuffer.Size;
+            draw();
+            Utilities.OverlayYield.Apply(bg, start);
         }
 
         private void HotbarSettings()

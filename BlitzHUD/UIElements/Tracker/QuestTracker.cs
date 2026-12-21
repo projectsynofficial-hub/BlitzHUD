@@ -165,8 +165,10 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             if (ImGui.Begin("##NovaQuestTracker", flags))
             {
                 var dl = ImGui.GetWindowDrawList();
+                var start = dl.VtxBuffer.Size;
                 if (scenLines != null) DrawBanner(dl, scenLines, cfg);
                 if (todoLines != null) DrawTodo(dl, todoLines, cfg);
+                Utilities.OverlayYield.Apply(dl, start);   // fade under an open right-click menu
             }
             ImGui.End();
         }

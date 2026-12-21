@@ -77,6 +77,11 @@ namespace KingdomHeartsPlugin
                 HelpMessage = "Toggles the Blitz HUD."
             });
 
+            Cm.AddHandler(RollCommand, new CommandInfo(OnRollCommand)
+            {
+                HelpMessage = "Roll dice into your current chat channel, e.g. /roll 1d20+5 Perception or /roll 2d6+1d4-1."
+            });
+
             Pi.UiBuilder.Draw += DrawUi;
             Pi.UiBuilder.OpenMainUi += ToggleMainVisibility;
             Pi.UiBuilder.OpenConfigUi += DrawConfigUi;
@@ -100,6 +105,7 @@ namespace KingdomHeartsPlugin
 
             Cm.RemoveHandler(SettingsCommand);
             Cm.RemoveHandler(ToggleCommand);
+            Cm.RemoveHandler(RollCommand);
 
             Fw.Update -= OnUpdate;
 
@@ -123,6 +129,20 @@ namespace KingdomHeartsPlugin
         private void ToggleMainVisibility()
         {
             Ui.Configuration.Enabled = !Ui.Configuration.Enabled;
+        }
+
+        private const string RollCommand = "/roll";
+
+        /// <summary>/roll 1d20+5 Perception: rolls and posts "[Roll] 1d20+5 (Perception): [14] +5 = 19" to your current channel.</summary>
+        private void OnRollCommand(string command, string args)
+        {
+            var line = UIElements.Bubbles.Dice.Make(args, out var error);
+            if (line == null) { Chat.PrintError("Roll: " + error); return; }
+            Fw.RunOnTick(() =>
+            {
+                try { global::ChatTwo.GameFunctions.ChatBox.SendMessage(line); }
+                catch (System.Exception e) { Chat.PrintError("Roll: couldn't send it (" + e.Message + ")"); }
+            });
         }
 
         private void OnSettingsCommand(string command, string args)
