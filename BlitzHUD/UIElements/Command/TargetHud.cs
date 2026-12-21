@@ -284,7 +284,65 @@ namespace KingdomHeartsPlugin.UIElements.Command
             var n = Cfg.AdaptiveStocks ? Math.Clamp((int)Math.Ceiling(max / (double)Math.Clamp(Cfg.HpPerStock, 1000, 100000000)), 1, Math.Clamp(Cfg.MaxStocks, 1, 15)) : 1;
             var hostile = (t.StatusFlags & Dalamud.Game.ClientState.Objects.Enums.StatusFlags.Hostile) != 0 || (t is IBattleNpc bn && (byte)bn.BattleNpcKind == 5);   // 5 = enemy combatant
             var bottom = DrawGauge(dl, t.Name.ToString(), t.Level, cur, max, hp, _trail, n, hostile);
+            // the game's own target bar may be turned off, so the gauge carries the cast bar itself
+            if (Cfg.ShowTargetCast && t is IBattleChara caster) bottom = DrawCast(dl, caster, bottom);
             if (Cfg.ShowTargetStatuses && t is IBattleChara bc) DrawStatuses(dl, bc, bottom);
+        }
+
+        /// <summary>The target's cast bar under its HP gauge: what it's casting, time left, and a flashing
+        /// INTERRUPT tag when it can be interrupted. Returns the y below it.</summary>
+        private static float DrawCast(ImDrawListPtr dl, IBattleChara t, float y)
+        {
+            if (!t.IsCasting || t.TotalCastTime <= 0) return y;
+            var cfg = Cfg;
+            var s = Math.Clamp(cfg.TargetScale, .5f, 2f);
+            var W = Math.Clamp(cfg.TargetWidth, 140, 600) * s;
+            var x = cfg.TargetX;
+            var fs = ImGui.GetFontSize() * .95f * s;
+            var f = Math.Clamp(t.CurrentCastTime / t.TotalCastTime, 0f, 1f);
+            var left = MathF.Max(0, t.TotalCastTime - t.CurrentCastTime);
+
+            string name;
+            try
+            {
+                name = (int)t.CastActionType == 1
+                    ? KingdomHeartsPlugin.Dm.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRow(t.CastActionId).Name.ExtractText()
+                    : "";
+            }
+            catch { name = ""; }
+            if (name == "") name = "Casting";
+
+            var interrupt = t.IsCastInterruptible;
+            var pulse = .55f + .45f * MathF.Sin((float)ImGui.GetTime() * 9f);
+            y += 3 * s;
+            Outlined(dl, new Vector2(x, y), fs, new Vector4(.97f, .97f, 1f, 1f), name);
+            var tl = $"{left:0.0}";
+            var tw = TextW(tl, fs) + 2 + TextW("s", fs * .7f);
+            Pair(dl, x + W - tw, y, fs, tl, "s");
+            if (interrupt)
+            {
+                var tag = "INTERRUPT";
+                var gx = x + TextW(name, fs) + 10 * s;
+                if (gx + TextW(tag, fs * .8f) < x + W - tw - 8 * s)
+                    Outlined(dl, new Vector2(gx, y + fs * .15f), fs * .8f, new Vector4(.45f, .92f, 1f, pulse), tag);
+            }
+            y += fs + 3 * s;
+
+            // angled bar like the HP bar: gold fill, cyan frame that flashes when it can be interrupted
+            var bh = 8 * s; var slant = bh * .9f; var bw = W - slant;
+            Vector2 P(float fx, float fy) => new(x + slant + fx - (fy / bh) * slant, y + fy);
+            void Quad(float x0, float x1, float y0, float y1, uint c) => dl.AddQuadFilled(P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1), c);
+            Quad(-2, bw + 2, -2 * s, bh + 2 * s, U(new Vector4(0.03f, 0.06f, 0.14f, .92f)));
+            var top = new Vector4(1f, .86f, .40f, 1f); var bot = new Vector4(1f, .50f, .12f, 1f);
+            if (f > 0)
+            {
+                Quad(0, bw * f, 0, bh / 2, U(top));
+                Quad(0, bw * f, bh / 2, bh, U(bot));
+                dl.AddLine(P(bw * f, 0), P(bw * f, bh), U(new Vector4(1, 1, 1, .9f)), 1.5f);
+            }
+            var frame = interrupt ? new Vector4(.45f, .92f, 1f, pulse) : Steel;
+            dl.AddQuad(P(-2, -2 * s), P(bw + 2, -2 * s), P(bw + 2, bh + 2 * s), P(-2, bh + 2 * s), U(frame), interrupt ? 2f * s : 1.2f);
+            return y + bh + 8 * s;
         }
 
         // Blitzball scoreboard palette (from the FFX match HUD): team strips, orange numbers, teal unit labels
@@ -463,6 +521,7 @@ namespace KingdomHeartsPlugin.UIElements.Command
                 ImGui.SliderInt("Maximum HP bars##CMD", ref cfg.MaxStocks, 1, 15);
             }
             ImGui.Checkbox("Show max HP too##CMD", ref cfg.ShowRawHp);
+            ImGui.Checkbox("Target's cast bar##CMD", ref cfg.ShowTargetCast);
             ImGui.Checkbox("Target's status effects##CMD", ref cfg.ShowTargetStatuses);
             ImGui.SameLine(); ImGui.Checkbox("Only mine##CMD", ref cfg.OnlyMyStatuses);
             ImGui.SliderFloat("Status icon size##CMD", ref cfg.TargetStatusScale, .5f, 2f, "%.2f");

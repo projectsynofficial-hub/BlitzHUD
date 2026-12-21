@@ -20,6 +20,7 @@ namespace KingdomHeartsPlugin.UIElements.Command
         public int HpPerStock = 250000, MaxStocks = 10;
         public bool ShowRawHp = false;
         public bool ShowTargetStatuses = true, OnlyMyStatuses = false;
+        public bool ShowTargetCast = true;
         public float TargetStatusScale = 1f;
 
         // lock-on reticles

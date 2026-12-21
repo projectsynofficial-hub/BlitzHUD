@@ -93,6 +93,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
         {
             var cfg = Cfg;
             var gm = GroupManager.Instance();
+            AllianceLetters.Update();
             for (var li = 0; li < 2; li++)
             {
                 var a = Addon(li);
@@ -114,8 +115,9 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 var max = cells.Aggregate(new Vector2(float.MinValue), (acc, c) => Vector2.Max(acc, c.max));
                 var ch = cells[0].max.Y - cells[0].min.Y; var s = ch / 24f;
 
-                // caption: ALLIANCE B / C with a royal underline, like the party list's TEAM header
-                var title = li == 0 ? "ALLIANCE B" : "ALLIANCE C";
+                // caption: the letter the game shows for this list (it isn't always B and C: if you're in B, the lists are A and C)
+                var letter = AllianceLetters.Of(li);
+                var title = letter is char l ? $"ALLIANCE {l}" : "ALLIANCE";
                 var fs = MathF.Max(11f, 13f * s);
                 var ty = min.Y - fs - 4 * s;
                 Outlined(dl, new Vector2(min.X + 2 * s, ty), fs, new Vector4(.97f, .97f, 1f, 1f), title);

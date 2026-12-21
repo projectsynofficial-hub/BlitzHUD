@@ -116,10 +116,13 @@ namespace KingdomHeartsPlugin.UIElements.Party
             catch { return false; }
         }
 
-        /// <summary>Visible member rows of the game's list: screen rect + the member whose name appears in that row.</summary>
+        /// <summary>Visible member rows of the game's list: screen rect + the member in that row.
+        /// Rows are matched by name first. A row whose name can't be matched (a name the game cut short,
+        /// an unusual name, a cross-world player) still counts if it shows a level: it gets the next party
+        /// member nobody's row has claimed yet, so no one goes missing and rows stay evenly spaced.</summary>
         private static List<(Vector2 min, Vector2 max, Member m, int slot)> Rows(AtkUnitBase* a, List<Member> members)
         {
-            var rows = new List<(Vector2, Vector2, Member, int)>();
+            var rows = new List<(Vector2 min, Vector2 max, Member? m, int slot, string text)>();
             var m = &a->UldManager;
             for (var i = 0; i < m->NodeListCount; i++)
             {
@@ -128,37 +131,59 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 var comp = ((AtkComponentNode*)n)->Component;
                 if (comp == null) continue;
 
-                // the member's name is in one of this component's text nodes ("Lv92 Yuna Braska", possibly with a slot glyph)
-                Member? who = null; int slot = 0;
+                Member? who = null; int slot = 0; var rowText = "";
                 var cm = &comp->UldManager;
-                for (var j = 0; j < cm->NodeListCount && who == null; j++)
+                for (var j = 0; j < cm->NodeListCount; j++)
                 {
                     var c = cm->NodeList[j];
                     if (c == null || c->Type != NodeType.Text) continue;
                     var text = NodeText((AtkTextNode*)c);
                     if (text.Length < 2) continue;
+                    if (LevelText.IsMatch(text) && rowText == "") { rowText = text; slot = SlotFrom(text); }
+                    if (who != null) continue;
                     who = members.Where(x => x.Name.Length > 0 && text.Contains(x.Name)).OrderByDescending(x => x.Name.Length).FirstOrDefault()
-                          ?? members.FirstOrDefault(x => Abbrev(x.Name).Any(text.Contains));
-                    if (who != null) slot = SlotFrom(text);
+                          ?? members.FirstOrDefault(x => Abbrev(x.Name).Any(text.Contains))
+                          ?? members.FirstOrDefault(x => Cut(text) is { Length: >= 4 } cut && x.Name.StartsWith(cut, StringComparison.OrdinalIgnoreCase));
+                    if (who != null && slot == 0) slot = SlotFrom(text);
                 }
-                // not in the party data (cross-world parties, or someone the data hasn't caught up with yet):
-                // read the name off the row itself and look the player up nearby, so nobody goes missing
-                for (var j = 0; j < cm->NodeListCount && who == null; j++)
-                {
-                    var c = cm->NodeList[j];
-                    if (c == null || c->Type != NodeType.Text) continue;
-                    var text = NodeText((AtkTextNode*)c);
-                    var mm = RowName.Match(text);
-                    if (!mm.Success) continue;
-                    who = FromWorld(mm.Groups[1].Value.Trim());
-                    slot = SlotFrom(text);
-                }
-                if (who == null) continue;
+                if (who == null && rowText == "") continue;   // not a member row (buttons, headers...)
                 var sc = ChainScale(n);
                 var min = new Vector2(n->ScreenX, n->ScreenY);
-                rows.Add((min, min + new Vector2(n->Width * sc, n->Height * sc), who, slot));
+                rows.Add((min, min + new Vector2(n->Width * sc, n->Height * sc), who, slot, rowText));
             }
-            return rows.OrderBy(r => r.Item1.Y).ToList();
+            rows = rows.OrderBy(r => r.min.Y).ToList();
+
+            // a member can only be in one row: later duplicates lose their match
+            var used = new HashSet<Member>();
+            for (var i = 0; i < rows.Count; i++)
+                if (rows[i].m != null && !used.Add(rows[i].m!)) rows[i] = rows[i] with { m = null };
+
+            // rows nobody matched: next unclaimed party member in party order, else the name read off the row
+            var spare = new Queue<Member>(members.Where(x => !used.Contains(x)));
+            var result = new List<(Vector2 min, Vector2 max, Member m, int slot)>();
+            foreach (var r in rows)
+            {
+                var who = r.m;
+                if (who == null && spare.Count > 0) who = spare.Dequeue();
+                if (who == null && RowName.Match(r.text) is { Success: true } mm) who = FromWorld(mm.Groups[1].Value.Trim());
+                if (who != null) result.Add((r.min, r.max, who, r.slot));
+            }
+            return result;
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex LevelText =
+            new(@"Lv\s*\d+", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>A name the game shortened with "..." (long names in a narrow list): the part before the dots.</summary>
+        private static string Cut(string text)
+        {
+            var i = text.IndexOf("...", StringComparison.Ordinal);
+            if (i < 0) i = text.IndexOf('\u2026');
+            if (i < 0) return "";
+            var head = text[..i];
+            var lv = LevelText.Match(head);
+            if (lv.Success) head = head[(lv.Index + lv.Length)..];
+            return new string(head.Where(ch => ch < '\uE000' || ch > '\uF8FF').ToArray()).Trim();
         }
 
         // "Lv92 Nova Blitz" / "Lv 92 N. Blitz" (with any slot glyphs around it)
@@ -184,6 +209,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
             if (Known.TryGetValue(name, out var k)) { away.JobId = k.job; away.Level = k.level; }
             return away;
         }
+
 
         /// <summary>The game's abbreviated name styles: "N. Blitz", "Nova B.", "N. B.".</summary>
         private static IEnumerable<string> Abbrev(string name)
@@ -246,8 +272,9 @@ namespace KingdomHeartsPlugin.UIElements.Party
             // "TEAM" header above the first row
             var first = rows[0];
             var fs = FontFor(MathF.Min(first.max.Y - first.min.Y, 46f), cfg);
-            Outlined(dl, new Vector2(first.min.X + 4, first.min.Y - fs * 1.2f), fs, Gold, "TEAM");
-            dl.AddLine(new Vector2(first.min.X + 4, first.min.Y - fs * .12f), new Vector2(first.min.X + 4 + TextW("TEAM", fs) + 30, first.min.Y - fs * .12f), U(Royal), 2f);
+            var header = AllianceLetters.Mine is char mine ? $"TEAM - ALLIANCE {mine}" : "TEAM";
+            Outlined(dl, new Vector2(first.min.X + 4, first.min.Y - fs * 1.2f), fs, Gold, header);
+            dl.AddLine(new Vector2(first.min.X + 4, first.min.Y - fs * .12f), new Vector2(first.min.X + 4 + TextW(header, fs) + 30, first.min.Y - fs * .12f), U(Royal), 2f);
 
             // a row's component box can be taller than the spacing between rows: use the real pitch so rows never overlap
             var pitches = new List<float>();
@@ -259,7 +286,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
             for (var i = 0; i < rows.Count; i++)
             {
                 var (min, max, m, slot) = rows[i];
-                var pitch = i < pitches.Count ? pitches[i] : typical;
+                var pitch = i < pitches.Count ? MathF.Min(pitches[i], typical > 8 ? typical : pitches[i]) : typical;
                 if (pitch > 8) max.Y = MathF.Min(max.Y, min.Y + pitch - 2f);
                 max.Y = MathF.Min(max.Y, min.Y + 46f * MathF.Max(.5f, (max.X - min.X) / 320f));   // never taller than a normal row
                 fitted.Add((min, max, m, slot));
