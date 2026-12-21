@@ -37,6 +37,7 @@ namespace KingdomHeartsPlugin.Configuration
         public float LowHpPercent { get; set; } = Defaults.LowHpPercent;
         public bool ShowHpRecovery { get; set; } = Defaults.ShowHpRecovery;
         public bool HpNameGlyphs { get; set; } = true;
+        public int HpMirror { get; set; } = 0;   // 0 normal, 1 left-right, 2 up-down, 3 both
         public string HpNameText { get; set; } = "";
         public bool ShowHpVal { get; set; } = Defaults.ShowHpVal;
         #endregion

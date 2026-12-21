@@ -150,7 +150,9 @@ namespace KingdomHeartsPlugin
             
             if (ImGui.Begin("KH Frame", ref visible, window_flags))
             {
+                Utilities.HudMirror.Begin(ImGui.GetWindowDrawList(), Configuration.HpMirror);
                 HealthFrame.Draw();
+                Utilities.HudMirror.Apply(HealthFrame.Pivot);
             }
             ImGui.End();
         }
@@ -254,6 +256,15 @@ namespace KingdomHeartsPlugin
             {
                 Configuration.HpBarEnabled = enabled;
             }
+            var mirrorModes = new[] { "Normal", "Mirrored left-right", "Mirrored up-down", "Mirrored both ways" };
+            var mm = Configuration.HpMirror;
+            if (ImGui.BeginCombo("HP frame direction##HPM", mirrorModes[System.Math.Clamp(mm, 0, 3)]))
+            {
+                for (var mi = 0; mi < mirrorModes.Length; mi++)
+                    if (ImGui.Selectable(mirrorModes[mi], mi == mm)) Configuration.HpMirror = mi;
+                ImGui.EndCombo();
+            }
+            ImGui.TextDisabled("Flips the ring, bars, Limit gauge and EXP ring around the ring's centre. Numbers and labels stay readable.");
             var ng = Configuration.HpNameGlyphs;
             if (ImGui.Checkbox("Your name in glyphs around the HP ring##HPN", ref ng)) Configuration.HpNameGlyphs = ng;
             var nt = Configuration.HpNameText;

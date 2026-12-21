@@ -52,6 +52,7 @@ namespace KingdomHeartsPlugin.UIElements.Gil
             var s = cfg.GilScale;
             var origin = new Vector2(cfg.GilPositionX, cfg.GilPositionY);
 
+            HudMirror.RunStart(drawList);   // the whole gil counter stays readable
             var bgSize = GlyphArt.Size("background");
             ImageDrawing.DrawImage(drawList, Tex("background"), new Vector4(origin.X, origin.Y, bgSize.X * s, bgSize.Y * s));
 
@@ -73,6 +74,7 @@ namespace KingdomHeartsPlugin.UIElements.Gil
             var sw = GlyphArt.Size("gil_sign");
             var signX = x - (sw.X - SignPad + SignGap) * s;
             ImageDrawing.DrawImage(drawList, Tex("gil_sign"), new Vector4(signX, y + 5f * s, sw.X * s, sw.Y * s));
+            HudMirror.RunEnd(drawList);
         }
     }
 }

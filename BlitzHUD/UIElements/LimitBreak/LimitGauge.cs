@@ -165,16 +165,22 @@ namespace KingdomHeartsPlugin.UIElements.LimitBreak
             // BG
             ImageDrawing.DrawImage(drawList, _gaugeBackgroundTexture, basePosition);
             // Numbers
+            HudMirror.RunStart(drawList);
             ImageDrawing.DrawImageQuad(drawList, _numbers(LimitBreakLevel), basePosition + new Vector2(167, 1), new Vector2(30, 0), new Vector2(30, 0), Vector2.Zero, Vector2.Zero,
                 ImGui.GetColorU32(new Vector4(1, 0.4f, 0, 1)));
+            HudMirror.RunEnd(drawList);
             // Foreground
             ImageDrawing.DrawImage(drawList, _gaugeForegroundTexture, basePosition + new Vector2(4, 4),
                 new Vector4(0, 0, LimitBreakLevel == LimitBreakMaxLevel ? 1 : LimitBreakBarWidth[LimitBreakLevel] / (float)MaxLimitBarWidth, 1));
             // Text
+            HudMirror.RunStart(drawList);
             ImageDrawing.DrawImage(drawList, _limitTextTexture, basePosition + new Vector2(-60, 28), ImGui.GetColorU32(new Vector4(1, 0.75f, 0, 1)));
+            HudMirror.RunEnd(drawList);
             // MAX icon
+            HudMirror.RunStart(drawList);
             ImageDrawing.DrawImageRotated(drawList, _maxLimitTexture, basePosition + new Vector2(95, 28), new Vector2(_maxLimitTexture.GetWrapOrEmpty().Width * _maxAnimScale, _maxLimitTexture.GetWrapOrEmpty().Height * _maxAnimScale),
                 (_maxAnimScale - 1) * (float)Math.PI * 2 / 3, ImGui.GetColorU32(new Vector4(1, 1, 1, Math.Max(2 - _maxAnimScale, 0))));
+            HudMirror.RunEnd(drawList);
             // Orbs
             for (int i = 0; i < LimitBreakLevel; i++)
             {

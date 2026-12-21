@@ -69,6 +69,7 @@ namespace KingdomHeartsPlugin.UIElements.HealthBar
             if (ImGui.GetDrawListSharedData().IsNull) return;
 
             ImGui.Dummy(new Vector2(220, 256));
+            Pivot = ImGui.GetItemRectMin() + new Vector2(128f * KingdomHeartsPlugin.Ui.Configuration.Scale);
 
             if (KingdomHeartsPlugin.Ui.Configuration.HpBarEnabled)
             {
@@ -292,6 +293,9 @@ namespace KingdomHeartsPlugin.UIElements.HealthBar
         private static ISharedImmediateTexture Glyph(char c) =>
             ImageDrawing.GetSharedTexture(Path.Combine(KingdomHeartsPlugin.TemplateLocation, "Textures", "Glyphs", c + ".png"));
 
+        /// <summary>Centre of the HP ring on screen (what the mirror option flips around).</summary>
+        public Vector2 Pivot { get; private set; }
+
         private void DrawNameFrieze(ImDrawListPtr dl, float percent, Vector2 position, float scale)
         {
             var cfg = KingdomHeartsPlugin.Ui.Configuration;
@@ -329,9 +333,16 @@ namespace KingdomHeartsPlugin.UIElements.HealthBar
             var th = MathF.PI + pad + (avail - total / rc) / 2f;
             var ink = ImGui.GetColorU32(new Vector4(0.84f, 0.93f, 1f, 1f));
             var dot = ImGui.GetColorU32(new Vector4(1f, 0.62f, 0.24f, 0.95f));
-            for (var k = 0; k < items.Count; k++)
+            // flat sequence: letters, with '*' for the orange dots between words
+            var seq = new System.Collections.Generic.List<char>();
+            for (var k = 0; k < items.Count; k++) { if (k > 0) seq.Add('*'); seq.AddRange(items[k]); }
+            // a single mirror reverses the ring's direction: lay the name backwards with flipped glyphs so it reads right
+            var odd = HudMirror.Odd;
+            if (odd) seq.Reverse();
+            var u0 = odd ? 1f : 0f; var u1 = odd ? 0f : 1f;
+            foreach (var ch in seq)
             {
-                if (k > 0)
+                if (ch == '*')
                 {
                     var mid = th + (dotW / 2f) / rc;
                     var p = center + new Vector2(MathF.Cos(mid), MathF.Sin(mid)) * rc;
@@ -339,18 +350,16 @@ namespace KingdomHeartsPlugin.UIElements.HealthBar
                     var d = 1.6f * scale;
                     dl.AddQuadFilled(p - v * d, p + u * d, p + v * d, p - u * d, dot);
                     th += (dotW + gap) / rc;
+                    continue;
                 }
-                foreach (var ch in items[k])
-                {
-                    var w = GlyphAspect[ch] * gh;
-                    var mid = th + (w / 2f) / rc;
-                    var p = center + new Vector2(MathF.Cos(mid), MathF.Sin(mid)) * rc;
-                    var u = new Vector2(-MathF.Sin(mid), MathF.Cos(mid)) * (w / 2f);     // along the ring (reading direction)
-                    var v = new Vector2(-MathF.Cos(mid), -MathF.Sin(mid)) * (gh / 2f);   // glyph "down" points to the centre
-                    var tex = Glyph(ch).GetWrapOrEmpty();
-                    dl.AddImageQuad(tex.Handle, p - u - v, p + u - v, p + u + v, p - u + v, new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1), ink);
-                    th += (w + gap) / rc;
-                }
+                var w = GlyphAspect[ch] * gh;
+                var gm = th + (w / 2f) / rc;
+                var gp = center + new Vector2(MathF.Cos(gm), MathF.Sin(gm)) * rc;
+                var gu = new Vector2(-MathF.Sin(gm), MathF.Cos(gm)) * (w / 2f);     // along the ring (reading direction)
+                var gv = new Vector2(-MathF.Cos(gm), -MathF.Sin(gm)) * (gh / 2f);   // glyph "down" points to the centre
+                var tex = Glyph(ch).GetWrapOrEmpty();
+                dl.AddImageQuad(tex.Handle, gp - gu - gv, gp + gu - gv, gp + gu + gv, gp - gu + gv, new Vector2(u0, 0), new Vector2(u1, 0), new Vector2(u1, 1), new Vector2(u0, 1), ink);
+                th += (w + gap) / rc;
             }
         }
 

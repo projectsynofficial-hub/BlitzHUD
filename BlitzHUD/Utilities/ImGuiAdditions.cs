@@ -97,6 +97,7 @@ namespace KingdomHeartsPlugin.Utilities
             var y = position.Y;
             var font = ImGui.GetIO().FontDefault;
 
+            HudMirror.RunStart(drawList);
             drawList.PushClipRect(new Vector2(x, y) - sizeVector * text.Length, new Vector2(x, y) + sizeVector * text.Length);
 
             for (var i = -shadowWidth; i < shadowWidth; i++)
@@ -109,6 +110,7 @@ namespace KingdomHeartsPlugin.Utilities
             }
             drawList.AddText(font, size * KingdomHeartsPlugin.Ui.Configuration.Scale, new Vector2(x, y), ImGui.GetColorU32(foregroundColor), text);
             drawList.PopClipRect();
+            HudMirror.RunEnd(drawList);
         }
     }
 }
