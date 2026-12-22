@@ -34,7 +34,8 @@ namespace KingdomHeartsPlugin
             ICondition condition,
             ITargetManager targetManager,
             IAddonLifecycle addonLifecycle,
-            IPartyList partyList
+            IPartyList partyList,
+            IGameConfig gameConfig
             )
         {
             Pi = pluginInterface;
@@ -51,6 +52,7 @@ namespace KingdomHeartsPlugin
             Tm = targetManager;
             Lc = addonLifecycle;
             Party = partyList;
+            Gc = gameConfig;
 
             Timer = Stopwatch.StartNew();
 
@@ -227,6 +229,7 @@ namespace KingdomHeartsPlugin
         public static IClientState Cs { get; private set; } = null!;
         public static IGameGui Gui { get; private set; } = null!;
         public static IDataManager Dm { get; private set; } = null!;
+        public static IGameConfig Gc { get; private set; } = null!;   // the game's own settings
         public static IPluginLog Pl { get; private set; } = null!;
         public static ITextureProvider Tp { get; private set; } = null!;
         public static IObjectTable Ot { get; private set; } = null!;

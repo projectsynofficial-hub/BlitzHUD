@@ -30,6 +30,8 @@ namespace KingdomHeartsPlugin.UIElements.Command
 
         private readonly Dictionary<int, (nint addon, short x, short y)> _original = new();
         private readonly int[] _lastPulse = new int[10];
+        private readonly HotbarLock _lock = new();
+        private (Vector2 c, float r) _spot;   // where the selected slab's emblem is
         private int _selected;   // 0-based bar index of the last bar you used
         private static Settings Cfg => KingdomHeartsPlugin.Ui.Configuration;
 
@@ -133,7 +135,9 @@ namespace KingdomHeartsPlugin.UIElements.Command
                 var s = MathF.Max(.6f, unit->Scale) * Math.Clamp(cfg.HotbarRailScale, .6f, 1.6f);
                 drawn.Add((n, min, max, s));
             }
+            _spot = default;
             foreach (var d in drawn) Slab(dl, d.n, d.min, d.max, d.s, d.n == _selected);
+            if (_spot.r > 0) _lock.Draw(dl, _spot.c, _spot.r);   // over the emblem: point at it for the hotbar lock
 
             // header tab on the top slab (the stack's first bar, or Hotbar 1 when not stacked)
             var head = cfg.HotbarStack ? drawn.Where(d => d.n < 4).OrderBy(d => d.min.Y).FirstOrDefault() : drawn.FirstOrDefault(d => d.n == 0);
@@ -174,7 +178,7 @@ namespace KingdomHeartsPlugin.UIElements.Command
             dl.PathStroke(col, ImDrawFlags.Closed, t);
         }
 
-        private static void Slab(ImDrawListPtr dl, int n, Vector2 smin, Vector2 smax, float s, bool sel)
+        private void Slab(ImDrawListPtr dl, int n, Vector2 smin, Vector2 smax, float s, bool sel)
         {
             var padL = 24f * s; var padR = 34f * s; var pad = 5f * s;
             var min = new Vector2(smin.X - padL, smin.Y - pad); var max = new Vector2(smax.X + padR, smax.Y + pad);
@@ -233,12 +237,10 @@ namespace KingdomHeartsPlugin.UIElements.Command
             dl.AddTriangleFilled(new Vector2(cx - 17f * s, cy - ch + 1.5f), new Vector2(cx - 1.5f, cy), new Vector2(cx - 17f * s, cy), U(new Vector4(1f, .95f, .72f, 1f)));
             // emblem in the right end
             var em = Emblem(n + 1);
-            if (em != null)
-            {
-                var r = MathF.Min(padR * .48f, h * .36f);
-                var c = new Vector2(max.X - padR * .5f - 2 * s, cy);
-                dl.AddImage(em.GetWrapOrEmpty().Handle, c - new Vector2(r), c + new Vector2(r), Vector2.Zero, Vector2.One, 0xffffffff);
-            }
+            var r = MathF.Min(padR * .48f, h * .36f);
+            var c = new Vector2(max.X - padR * .5f - 2 * s, cy);
+            if (em != null) dl.AddImage(em.GetWrapOrEmpty().Handle, c - new Vector2(r), c + new Vector2(r), Vector2.Zero, Vector2.One, U(Vector4.One, _lock.EmblemAlpha));
+            _spot = (c, r);
         }
 
         /// <summary>Header tab: the Blitzball violet bevel plate with the KH header-tab silhouette and an italic gold title.</summary>
