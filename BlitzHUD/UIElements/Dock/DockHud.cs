@@ -51,6 +51,35 @@ namespace KingdomHeartsPlugin.UIElements.Dock
             KingdomHeartsPlugin.Lc.RegisterListener(AddonEvent.PostSetup, OnAddonSetup);
             KingdomHeartsPlugin.Lc.RegisterListener(AddonEvent.PostRefresh, OnAddonSetup);
             KingdomHeartsPlugin.Lc.RegisterListener(AddonEvent.PostRequestedUpdate, OnAddonSetup);
+            KingdomHeartsPlugin.Lc.RegisterListener(AddonEvent.PreDraw, MenuAddons, OnMenuPreDraw);
+        }
+
+        private readonly Dictionary<nint, long> _lastDrawn = new();
+        private float _menuTop;                      // just under the nodes and their codes: where a dock menu's top goes
+
+        /// <summary>
+        /// Right before a menu draws: if it has just appeared while the mouse is on the dock, and it's sitting over
+        /// the dock, it's put straight under the nodes. Doing it here, before its first frame is drawn, means it
+        /// never shows up in the wrong place first.
+        /// </summary>
+        private void OnMenuPreDraw(AddonEvent type, AddonArgs args)
+        {
+            var u = (AtkUnitBase*)args.Addon.Address;
+            if (u == null || u->RootNode == null || !Cfg.DockEnabled || _dockMax.X <= _dockMin.X) return;
+            var now = Environment.TickCount64;
+            var fresh = !_lastDrawn.TryGetValue((nint)u, out var last) || now - last > 250;   // not drawn a moment ago: it just opened
+            _lastDrawn[(nint)u] = now;
+            if (fresh)
+            {
+                var mouse = ImGui.GetIO().MousePos;
+                var onDock = mouse.X >= _dockMin.X && mouse.X <= _dockMax.X && mouse.Y >= _dockMin.Y - 10 && mouse.Y <= _menuTop + 10;
+                if (!onDock) return;
+                _popup = (nint)u; _popupAt = now;
+            }
+            if (_popup != (nint)u || now - _popupAt > 600) return;
+            float top = u->Y, left = u->X, right = left + u->RootNode->Width * u->Scale;
+            var overDock = right > _dockMin.X && left < _dockMax.X && top > _dockMin.Y - 60 && top < _menuTop;
+            if (overDock) u->SetPosition(u->X, (short)MathF.Round(_menuTop));
         }
 
         /// <summary>A known menu that just became visible while the mouse is on the dock gets nudged below it.</summary>
@@ -92,9 +121,9 @@ namespace KingdomHeartsPlugin.UIElements.Dock
             // use the window's own position (it changes the moment we move it; the node's screen position only
             // catches up a frame later, which made it get pushed down twice), and only move a menu that's
             // actually covering the dock, straight to just below it
-            var want = MathF.Round(_dockBottom + 6f + Cfg.DockMenuGap);
+            var want = MathF.Round(_menuTop);
             float top = u->Y, left = u->X, right = left + u->RootNode->Width * u->Scale;
-            var overDock = right > _dockMin.X && left < _dockMax.X && top < _dockBottom && top > _dockMin.Y - 40;
+            var overDock = right > _dockMin.X && left < _dockMax.X && top < _menuTop && top > _dockMin.Y - 60;
             if (overDock) u->SetPosition(u->X, (short)want);
         }
 
@@ -110,6 +139,7 @@ namespace KingdomHeartsPlugin.UIElements.Dock
             KingdomHeartsPlugin.Lc.UnregisterListener(AddonEvent.PostSetup, OnAddonSetup);
             KingdomHeartsPlugin.Lc.UnregisterListener(AddonEvent.PostRefresh, OnAddonSetup);
             KingdomHeartsPlugin.Lc.UnregisterListener(AddonEvent.PostRequestedUpdate, OnAddonSetup);
+            KingdomHeartsPlugin.Lc.UnregisterListener(AddonEvent.PreDraw, MenuAddons, OnMenuPreDraw);
             Restore("_MainCommand", ref _hidDock);
             Restore("_Exp", ref _hidExp);
         }
@@ -204,6 +234,8 @@ namespace KingdomHeartsPlugin.UIElements.Dock
             _dockMin = new Vector2(rects.Min(r => r.min.X), rects.Min(r => r.min.Y));
             _dockMax = new Vector2(rects.Max(r => r.max.X), rects.Max(r => r.max.Y));
             _dockBottom = centers.Max(p => p.Y) + R * 1.35f + (cfg.DockCodes ? MathF.Max(9f, R * .5f) * 1.1f : 0f);
+            // a menu's top: right under the node circles and their codes (not the glow), plus the gap from settings
+            _menuTop = centers.Max(p => p.Y) + R + (cfg.DockCodes ? MathF.Max(9f, R * .5f) * 1.25f : 2f) + Math.Clamp(Cfg.DockMenuGap - 6f, -4f, 40f);
 
             // path links: soft glow, cyan core, white travel pip midway
             for (var i = 0; i + 1 < centers.Count; i++)

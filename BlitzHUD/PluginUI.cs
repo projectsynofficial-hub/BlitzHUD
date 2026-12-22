@@ -92,6 +92,7 @@ namespace KingdomHeartsPlugin
             // draw delegates as low as possible.
 
             try { _areaMap.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Map window theme draw failed"); }
+            try { _miniResize.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Minimap resize failed"); }
             try { Yielding(() => _targetHud?.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Target HUD draw failed"); }
             try { Yielding(() => _hotbars.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Hotbar styling draw failed"); }
             try { Yielding(() => _matchClock.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Match clock draw failed"); }
@@ -115,6 +116,7 @@ namespace KingdomHeartsPlugin
         private readonly global::KingdomHeartsPlugin.UIElements.Dock.DockHud _dock = new();
         private readonly global::KingdomHeartsPlugin.UIElements.Map.MatchClock _matchClock = new();
         private readonly global::KingdomHeartsPlugin.UIElements.Map.AreaMapFrame _areaMap = new();
+        private readonly global::KingdomHeartsPlugin.UIElements.Map.MinimapResize _miniResize = new();
         private readonly global::KingdomHeartsPlugin.UIElements.Command.HotbarHud _hotbars = new();
 
         public void StartTargetHud()
@@ -921,7 +923,15 @@ namespace KingdomHeartsPlugin
             ImGui.Text("Match clock, position (POS) and weather (WX) modules");
             ImGui.TextWrapped("Under the minimap, like the Blitzball radar's score strip: day and night are the two halves, with the sun and moon crests and the travelling sphere.");
             var mc = Configuration.MatchClockEnabled; if (ImGui.Checkbox("Match clock under the minimap##MC", ref mc)) Configuration.MatchClockEnabled = mc;
-            var amt = Configuration.MapWindowTheme; if (ImGui.Checkbox("Blitz theme for the big map (M): royal-blue frame, script band, brackets##MC", ref amt)) Configuration.MapWindowTheme = amt;
+            var amt = Configuration.MapWindowTheme; if (ImGui.Checkbox("Blitz theme for the big map (M): navy frame, blue buttons, script band, brackets##MC", ref amt)) Configuration.MapWindowTheme = amt;
+            if (Configuration.MapWindowTheme) { ImGui.SameLine(); var amr = Configuration.MapRecolor; if (ImGui.Checkbox("FFX slate-blue big map instead of parchment##MC", ref amr)) Configuration.MapRecolor = amr; }
+            ImGui.TextUnformatted("Minimap look:"); ImGui.SameLine();
+            var mms = Configuration.MinimapStyle;
+            if (ImGui.RadioButton("FFX slate blue##MMS", mms == 2)) Configuration.MinimapStyle = 2; ImGui.SameLine();
+            if (ImGui.RadioButton("Bright blue##MMS", mms == 1)) Configuration.MinimapStyle = 1; ImGui.SameLine();
+            if (ImGui.RadioButton("Game parchment##MMS", mms == 0)) Configuration.MinimapStyle = 0;
+            if (Configuration.MinimapStyle == 2) { var mfp = Configuration.MinimapFfxPointer; if (ImGui.Checkbox("FFX pointer for your arrow (yellow, in a pink ring)##MMS", ref mfp)) Configuration.MinimapFfxPointer = mfp; }
+            if (Configuration.MinimapStyle == 2 && Configuration.MinimapFfxPointer && _areaMap.PointerStatus != "") ImGui.TextDisabled(_areaMap.PointerStatus);
             var mcc = Configuration.MatchClockCoords; if (ImGui.Checkbox("Position module (left, under the W)##MC", ref mcc)) Configuration.MatchClockCoords = mcc;
             ImGui.SameLine(); var wx = Configuration.MapWeather; if (ImGui.Checkbox("Weather module on the left##MC", ref wx)) Configuration.MapWeather = wx;
             var gap = Configuration.MapSideGap; if (ImGui.SliderFloat("Gap between map and side panels##MC", ref gap, -10f, 20f, "%.0f px")) Configuration.MapSideGap = gap;
@@ -975,9 +985,9 @@ namespace KingdomHeartsPlugin
         private static void Yielding(Action draw)
         {
             var bg = ImGui.GetBackgroundDrawList();
-            var start = bg.VtxBuffer.Size;
+            var start = bg.VtxBuffer.Size; var istart = bg.IdxBuffer.Size;
             draw();
-            Utilities.OverlayYield.Apply(bg, start);
+            Utilities.OverlayYield.Apply(bg, start, istart);
         }
 
         private void HotbarSettings()

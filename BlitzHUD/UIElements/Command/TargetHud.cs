@@ -175,7 +175,7 @@ namespace KingdomHeartsPlugin.UIElements.Command
         {
             _screen = ImGui.GetIO().DisplaySize;
             var cs = KingdomHeartsPlugin.Cs;
-            if (!cs.IsLoggedIn || KingdomHeartsPlugin.Gui.GameUiHidden)
+            if (!cs.IsLoggedIn || KingdomHeartsPlugin.Gui.GameUiHidden || InCutscene())
             { _lastLock = _lastSoft = _lastTarget = 0; _lockAge = _softAge = _trail = 0; return; }
             var hard = Hard();
             var dl = ImGui.GetBackgroundDrawList();
@@ -186,6 +186,17 @@ namespace KingdomHeartsPlugin.UIElements.Command
                 DrawReticle(dl, Soft(hard), true, ref _lastSoft, ref _softAge, ref _softSize);
             }
             else { _lastLock = _lastSoft = 0; _lockAge = _softAge = 0; }
+        }
+
+        /// <summary>A cutscene is playing: the game hides its own target bar and ring then, so ours goes too.</summary>
+        private static bool InCutscene()
+        {
+            var c = KingdomHeartsPlugin.Cond;
+            return c[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInCutSceneEvent]
+                || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.WatchingCutscene]
+                || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.WatchingCutscene78]
+                || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas]
+                || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.BetweenAreas51];
         }
 
         private static uint U(Vector4 c, float a = 1f) => ImGui.GetColorU32(c with { W = c.W * a });

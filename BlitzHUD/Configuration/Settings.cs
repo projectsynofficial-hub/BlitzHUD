@@ -132,6 +132,10 @@ namespace KingdomHeartsPlugin.Configuration
 
         public bool MatchClockEnabled { get; set; } = true;
         public bool MapWindowTheme { get; set; } = true;   // the big map (M) in the Blitz theme
+        public bool MapRecolor { get; set; } = true;       // ...and the parchment map picture itself in deep blue
+        public int MinimapStyle { get; set; } = 2;         // minimap picture: 0 the game's parchment, 1 blue, 2 FFX slate blue
+        public bool MinimapFfxPointer { get; set; } = true; // FFX look: your arrow as a yellow pointer in a pink ring
+        public float MinimapScale { get; set; } = 0f;        // minimap size from dragging its corner (0 = the HUD Layout size)
         public float MatchClockScale { get; set; } = 1f;
         public float MatchClockX { get; set; } = 0f;
         public float MatchClockY { get; set; } = 0f;

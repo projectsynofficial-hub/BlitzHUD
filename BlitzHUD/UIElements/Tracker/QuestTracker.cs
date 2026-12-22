@@ -34,9 +34,25 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             public int Align;       // 0 left, 1 centre, 2 right
             public bool Title;      // gold quest/duty title
             public bool Dim;        // greyed (completed / inactive)
+            public bool Button;     // the text of a clickable button (FATE "Level Sync" and the like)
+            public Vector2 BtnMin, BtnMax;   // that button's box on screen
         }
 
+        // progress bars the game draws in the list (the FATE progress gauge), found while reading it
+        private static readonly List<(Vector2 Min, Vector2 Max)> _gauges = new();
+
         private static Settings Cfg => KingdomHeartsPlugin.Ui.Configuration;
+
+        /// <summary>The FATE you're in right now: its name and progress (0-100), read from the game.</summary>
+        private static (string Name, int Progress)? CurrentFate()
+        {
+            var fm = FFXIVClientStructs.FFXIV.Client.Game.Fate.FateManager.Instance();
+            if (fm == null || fm->CurrentFate == null) return null;
+            var f = fm->CurrentFate;
+            string name;
+            try { name = Dalamud.Memory.MemoryHelper.ReadSeString(&f->Name).TextValue.Trim(); } catch { return null; }
+            return (name, Math.Clamp((int)f->Progress, 0, 100));
+        }
 
         public void Dispose()
         {
@@ -78,7 +94,7 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             return true;
         }
 
-        private static void Collect(AtkUldManager* m, float outerScale, List<Line> lines)
+        private static void Collect(AtkUldManager* m, float outerScale, List<Line> lines, AtkResNode* button = null)
         {
             if (m == null || m->NodeList == null) return;
             for (var i = 0; i < m->NodeListCount; i++)
@@ -106,12 +122,23 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                         Title = (c.R > 170 && c.G > 120 && c.B < 150)                                         // gold title text
                                 || (t->EdgeColor.R > 120 && t->EdgeColor.B < 90 && t->EdgeColor.R > t->EdgeColor.B + 50), // or gold/brown glow
                         Dim = c.R < 170 && c.G < 170 && c.B < 170 && Math.Abs(c.R - c.B) < 30, // grey
+                        Button = button != null || text == "Level Sync",
+                        BtnMin = button != null ? new Vector2(button->ScreenX, button->ScreenY) : default,
+                        BtnMax = button != null ? new Vector2(button->ScreenX + button->Width * ChainScale(button) * outerScale, button->ScreenY + button->Height * ChainScale(button) * outerScale) : default,
                     });
                 }
                 else if ((ushort)n->Type >= 1000)
                 {
                     var comp = ((AtkComponentNode*)n)->Component;
-                    if (comp != null) Collect(&comp->UldManager, ChainScale(n) * outerScale, lines);
+                    if (comp == null) continue;
+                    var kind = comp->GetComponentType();
+                    if (kind == ComponentType.GaugeBar)
+                    {
+                        var gs = ChainScale(n) * outerScale;
+                        _gauges.Add((new Vector2(n->ScreenX, n->ScreenY), new Vector2(n->ScreenX + n->Width * gs, n->ScreenY + n->Height * gs)));
+                        continue;
+                    }
+                    Collect(&comp->UldManager, ChainScale(n) * outerScale, lines, kind == ComponentType.Button ? n : button);
                 }
             }
         }
@@ -148,8 +175,10 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             if (cfg.MsqBannerEnabled) { SetHidden(scen, true); _hidScenario = scen != null; } else Restore("ScenarioTree", ref _hidScenario);
 
             if (KingdomHeartsPlugin.Gui.GameUiHidden) return;
-            var todoLines = cfg.TrackerEnabled ? Read(todo) : null;
+            _gauges.Clear();
             var scenLines = cfg.MsqBannerEnabled ? Read(scen) : null;
+            _gauges.Clear();   // only the list's own gauges count
+            var todoLines = cfg.TrackerEnabled ? Read(todo) : null;
             if (todoLines == null && scenLines == null) return;
 
             if (_font == null) _font = KingdomHeartsPlugin.Pi.UiBuilder.FontAtlas.NewGameFontHandle(new GameFontStyle(GameFontFamily.Axis, BasePx));
@@ -165,10 +194,10 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             if (ImGui.Begin("##NovaQuestTracker", flags))
             {
                 var dl = ImGui.GetWindowDrawList();
-                var start = dl.VtxBuffer.Size;
+                var start = dl.VtxBuffer.Size; var istart = dl.IdxBuffer.Size;
                 if (scenLines != null) DrawBanner(dl, scenLines, cfg);
                 if (todoLines != null) DrawTodo(dl, todoLines, cfg);
-                Utilities.OverlayYield.Apply(dl, start);   // fade under an open right-click menu
+                Utilities.OverlayYield.Apply(dl, start, istart);   // fade what's under an open right-click menu or tooltip
             }
             ImGui.End();
         }
@@ -299,6 +328,7 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                 blocks[^1].Add(l);
             }
 
+            var fate = CurrentFate();
             foreach (var block in blocks)
             {
                 var min = new Vector2(block.Min(l => l.Pos.X), block.Min(l => l.Pos.Y));
@@ -342,8 +372,20 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                 var edgeX = right ? pMax.X : pMin.X;
                 dl.AddLine(new Vector2(edgeX, pMin.Y + 2), new Vector2(edgeX, pMax.Y - 2), ImGui.GetColorU32(Cyan with { W = hover ? 0.9f : 0.45f }), 2f);
 
+                // the FATE you're in: its progress bar, where the game draws its own (or under the block)
+                var isFate = fate != null && block[0].Title && string.Equals(block[0].Text.Trim(), fate.Value.Name, StringComparison.OrdinalIgnoreCase);
+                if (isFate)
+                {
+                    var g = _gauges.FirstOrDefault(r => r.Min.Y >= min.Y - 4 && r.Min.Y <= max.Y + 40);
+                    Vector2 g0, g1;
+                    if (g.Max.X > g.Min.X + 10) { g0 = g.Min; g1 = g.Max; }
+                    else { g0 = new Vector2(textL, max.Y + 6); g1 = new Vector2(textR, max.Y + 6); }
+                    FateBar(dl, g0, g1, fate!.Value.Progress, scale);
+                }
+
                 foreach (var l in block)
                 {
+                    if (l.Button) { DrawButton(dl, l, scale, mouse); continue; }
                     var col = l.Title ? Gold : l.Dim ? Grey : Body;
                     var bottom = DrawText(dl, l, col, scale, 1f, out var tl, out var tr);
                     if (tl > tr) continue;
@@ -352,9 +394,10 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                         // gold underline and a little sphere where the game's quest icon sits
                         var uy = bottom - l.Px * scale * 0.08f;
                         dl.AddLine(new Vector2(right ? tl - 14 : tl, uy), new Vector2(right ? tr : tr + 14, uy), ImGui.GetColorU32(Gold with { W = 0.55f }), 1f);
-                        var r = l.Px * scale * 0.33f;
+                        var msq = _msqTitle != null && l.Text == _msqTitle;
+                        var r = l.Px * scale * (msq ? 0.5f : 0.33f);   // the Main Scenario comet ball is half again as big as a regular quest's sphere
                         var cy = l.Pos.Y + l.Size.Y / 2f;
-                        Icon(dl, new Vector2(right ? tr + r + 6 : tl - r - 6, cy), r, 1f, _msqTitle != null && l.Text == _msqTitle);
+                        Icon(dl, new Vector2(right ? tr + r + 6 : tl - r - 6, cy), r, 1f, msq);
                     }
                     else
                     {
@@ -366,6 +409,66 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                         dl.AddQuadFilled(new Vector2(cx, cy - d), new Vector2(cx + d, cy), new Vector2(cx, cy + d), new Vector2(cx - d, cy), dc);
                     }
                 }
+            }
+        }
+
+        /// <summary>The FATE progress gauge: a thin Blitzball meter, cyan to gold, with the percent at its end.</summary>
+        private void FateBar(ImDrawListPtr dl, Vector2 g0, Vector2 g1, int progress, float scale)
+        {
+            var h = MathF.Max(8f, 9f * scale);
+            var y = (g0.Y + g1.Y) / 2f - h / 2f;
+            var label = $"{progress}%";
+            var px = 15f * scale;
+            var lw = Measure(label, px);
+            var a = new Vector2(g0.X, y);
+            var b = new Vector2(MathF.Max(g0.X + 60f, g1.X - lw - 10f), y + h);
+            dl.AddRectFilled(a - new Vector2(2), b + new Vector2(2), ImGui.GetColorU32(new Vector4(0.6f, 0.7f, 0.85f, 0.9f)), h);
+            dl.AddRectFilled(a, b, ImGui.GetColorU32(Navy with { W = 0.95f }), h);
+            var fill = a.X + (b.X - a.X) * progress / 100f;
+            if (progress > 0)
+                dl.AddRectFilledMultiColor(a + new Vector2(1, 1), new Vector2(MathF.Max(a.X + 2, fill - 1), b.Y - 1),
+                    ImGui.GetColorU32(Cyan), ImGui.GetColorU32(progress >= 100 ? Gold : Cyan with { W = 0.85f }),
+                    ImGui.GetColorU32(new Vector4(0.1f, 0.45f, 0.9f, 1f)), ImGui.GetColorU32(new Vector4(0.1f, 0.45f, 0.9f, 1f)));
+            dl.AddLine(new Vector2(a.X + h / 2, a.Y + 2), new Vector2(b.X - h / 2, a.Y + 2), ImGui.GetColorU32(new Vector4(1, 1, 1, 0.3f)), 1f);
+            using (_font!.Push())
+            {
+                var f = ImGui.GetFont();
+                var tp = new Vector2(b.X + 8f, y + h / 2f - px * 0.6f);
+                dl.AddText(f, px, tp + new Vector2(1, 1), ImGui.GetColorU32(new Vector4(0, 0, 0, 0.85f)), label);
+                dl.AddText(f, px, tp, ImGui.GetColorU32(progress >= 100 ? Gold : Body), label);
+            }
+        }
+
+        /// <summary>A button from the game's list (Level Sync): a raised blue plate under its words, brighter on hover. The game's own button underneath still takes the click.</summary>
+        private void DrawButton(ImDrawListPtr dl, Line l, float scale, Vector2 mouse)
+        {
+            var px = l.Px * scale;
+            var tw = Measure(l.Text, px);
+            var bMin = l.BtnMax.X > l.BtnMin.X ? l.BtnMin : l.Pos;
+            var bMax = l.BtnMax.X > l.BtnMin.X ? l.BtnMax : l.Pos + l.Size;
+            // hug the words: centred on where the game puts them, with padding
+            var cx = l.Align switch { 2 => l.Pos.X + l.Size.X - tw / 2f, 1 => l.Pos.X + l.Size.X / 2f, _ => l.Pos.X + tw / 2f };
+            var cy = (bMin.Y + bMax.Y) / 2f;
+            var w = tw + px * 2.2f;
+            var h = MathF.Max(px * 1.6f, bMax.Y - bMin.Y);
+            var a = new Vector2(cx - w / 2f, cy - h / 2f);
+            var b = new Vector2(cx + w / 2f, cy + h / 2f);
+            var hov = mouse.X >= MathF.Min(a.X, bMin.X) && mouse.X <= MathF.Max(b.X, bMax.X) && mouse.Y >= MathF.Min(a.Y, bMin.Y) && mouse.Y <= MathF.Max(b.Y, bMax.Y);
+            var down = hov && ImGui.IsMouseDown(ImGuiMouseButton.Left);
+            var top = hov ? new Vector4(0.30f, 0.60f, 1f, 0.98f) : new Vector4(0.18f, 0.42f, 0.90f, 0.95f);
+            var bot = hov ? new Vector4(0.10f, 0.30f, 0.75f, 0.98f) : new Vector4(0.06f, 0.20f, 0.58f, 0.95f);
+            if (down) (top, bot) = (bot, top);
+            var r = h / 2f;
+            dl.AddRectFilled(a + new Vector2(0, 2), b + new Vector2(0, 2), ImGui.GetColorU32(new Vector4(0, 0, 0, 0.45f)), r);
+            dl.AddRectFilled(a, b, ImGui.GetColorU32(bot), r);
+            dl.AddRectFilled(a + new Vector2(2, 2), new Vector2(b.X - 2, cy), ImGui.GetColorU32(top), r, ImDrawFlags.RoundCornersTop);
+            dl.AddRect(a, b, ImGui.GetColorU32((hov ? Gold : Cyan) with { W = 0.95f }), r, ImDrawFlags.None, 1.6f);
+            using (_font!.Push())
+            {
+                var f = ImGui.GetFont();
+                var tp = new Vector2(cx - tw / 2f, cy - px * 0.6f + (down ? 1 : 0));
+                dl.AddText(f, px, tp + new Vector2(1, 1), ImGui.GetColorU32(new Vector4(0, 0, 0, 0.85f)), l.Text);
+                dl.AddText(f, px, tp, ImGui.GetColorU32(hov ? Gold : new Vector4(1, 1, 1, 1)), l.Text);
             }
         }
 

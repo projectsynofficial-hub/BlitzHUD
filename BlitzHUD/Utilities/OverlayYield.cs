@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -5,8 +6,9 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 namespace KingdomHeartsPlugin.Utilities
 {
     /// <summary>
-    /// Our overlays are drawn on top of the game's own windows, so a right-click menu opened over them ends up underneath.
-    /// While such a menu (or a hover tooltip) is open, any overlay that overlaps it is faded right down so it can be read and clicked.
+    /// Our overlays are drawn on top of the game's own windows, so a right-click menu or a hover tooltip opened over
+    /// them ends up underneath. While one is open, only the parts of our overlays that are actually under it are
+    /// faded right down (each shape on its own), so it can be read and clicked, and everything else stays as it is.
     /// </summary>
     public static unsafe class OverlayYield
     {
@@ -16,48 +18,79 @@ namespace KingdomHeartsPlugin.Utilities
 
         private const float Faded = 0.12f;
         private static int _frame = -1;
-        private static Vector4 _rect;
-        private static bool _open;
+        private static readonly List<Vector4> _rects = new();
+        private static bool[] _mark = new bool[4096];
 
-        /// <summary>Screen rectangle (x1, y1, x2, y2) covering every open menu, refreshed once per frame.</summary>
-        private static bool MenuRect(out Vector4 rect)
+        /// <summary>Each open menu's own screen rectangle (x1, y1, x2, y2), refreshed once per frame.</summary>
+        private static List<Vector4> MenuRects()
         {
             var f = ImGui.GetFrameCount();
-            if (f != _frame)
+            if (f == _frame) return _rects;
+            _frame = f;
+            _rects.Clear();
+            foreach (var name in Menus)
             {
-                _frame = f; _open = false;
-                var r = new Vector4(float.MaxValue, float.MaxValue, float.MinValue, float.MinValue);
-                foreach (var name in Menus)
-                {
-                    var u = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName(name, 1).Address;
-                    if (u == null || !u->IsVisible || u->RootNode == null) continue;
-                    var n = u->RootNode; var s = u->Scale;
-                    var x1 = n->ScreenX; var y1 = n->ScreenY; var x2 = x1 + n->Width * s; var y2 = y1 + n->Height * s;
-                    if (x2 <= x1 || y2 <= y1) continue;
-                    r = new Vector4(System.MathF.Min(r.X, x1), System.MathF.Min(r.Y, y1), System.MathF.Max(r.Z, x2), System.MathF.Max(r.W, y2));
-                    _open = true;
-                }
-                _rect = r;
+                var u = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName(name, 1).Address;
+                if (u == null || !u->IsVisible || u->RootNode == null) continue;
+                var n = u->RootNode; var s = u->Scale;
+                var x1 = n->ScreenX; var y1 = n->ScreenY; var x2 = x1 + n->Width * s; var y2 = y1 + n->Height * s;
+                if (x2 <= x1 || y2 <= y1) continue;
+                _rects.Add(new Vector4(x1 - 4, y1 - 4, x2 + 4, y2 + 4));
             }
-            rect = _rect;
-            return _open;
+            return _rects;
         }
 
-        /// <summary>Fades what was drawn into <paramref name="dl"/> since vertex <paramref name="start"/> if it overlaps an open menu.</summary>
-        public static void Apply(ImDrawListPtr dl, int start)
+        private static bool Hits(List<Vector4> rects, Vector2 min, Vector2 max)
         {
-            if (!MenuRect(out var m)) return;
+            foreach (var m in rects)
+                if (!(max.X < m.X || min.X > m.Z || max.Y < m.Y || min.Y > m.W)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Fades what was drawn into <paramref name="dl"/> since vertex <paramref name="start"/> (and index
+        /// <paramref name="idxStart"/>) where it lies under an open menu: each triangle on its own.
+        /// </summary>
+        public static void Apply(ImDrawListPtr dl, int start, int idxStart = -1)
+        {
+            var rects = MenuRects();
+            if (rects.Count == 0) return;
             var v = dl.VtxBuffer.Data; var n = dl.VtxBuffer.Size;
             if (n <= start) return;
-            var min = new Vector2(float.MaxValue); var max = new Vector2(float.MinValue);
-            for (var i = start; i < n; i++) { min = Vector2.Min(min, v[i].Pos); max = Vector2.Max(max, v[i].Pos); }
-            if (max.X < m.X || min.X > m.Z || max.Y < m.Y || min.Y > m.W) return;   // not under the menu
-            for (var i = start; i < n; i++)
+
+            if (idxStart < 0 || n > 65535)
             {
-                var c = v[i].Col;
-                var a = (uint)((c >> 24) * Faded);
-                v[i].Col = (c & 0x00FFFFFFu) | (a << 24);
+                // old way (no index range, or a list so big its indices are offset): the whole group if it overlaps
+                var min = new Vector2(float.MaxValue); var max = new Vector2(float.MinValue);
+                for (var i = start; i < n; i++) { min = Vector2.Min(min, v[i].Pos); max = Vector2.Max(max, v[i].Pos); }
+                if (!Hits(rects, min, max)) return;
+                for (var i = start; i < n; i++) Fade(ref v[i].Col);
+                return;
             }
+
+            var count = n - start;
+            if (_mark.Length < count) _mark = new bool[count * 2];
+            System.Array.Clear(_mark, 0, count);
+            var idx = dl.IdxBuffer.Data; var m = dl.IdxBuffer.Size;
+            var any = false;
+            for (var i = idxStart; i + 2 < m; i += 3)
+            {
+                int a = idx[i], b = idx[i + 1], c = idx[i + 2];
+                if (a < start || b < start || c < start || a >= n || b >= n || c >= n) continue;
+                var pa = v[a].Pos; var pb = v[b].Pos; var pc = v[c].Pos;
+                var tmin = Vector2.Min(pa, Vector2.Min(pb, pc)); var tmax = Vector2.Max(pa, Vector2.Max(pb, pc));
+                if (!Hits(rects, tmin, tmax)) continue;
+                _mark[a - start] = _mark[b - start] = _mark[c - start] = true;
+                any = true;
+            }
+            if (!any) return;
+            for (var i = 0; i < count; i++) if (_mark[i]) Fade(ref v[start + i].Col);
+        }
+
+        private static void Fade(ref uint c)
+        {
+            var a = (uint)((c >> 24) * Faded);
+            c = (c & 0x00FFFFFFu) | (a << 24);
         }
     }
 }

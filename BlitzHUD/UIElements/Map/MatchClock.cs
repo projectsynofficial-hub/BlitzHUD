@@ -92,6 +92,10 @@ namespace KingdomHeartsPlugin.UIElements.Map
             dl.AddRectFilled(new Vector2(min.X + h * .3f, max.Y - 3f), new Vector2(max.X - h * .3f, max.Y), U(Violet), 1.5f);   // violet underline, inset both ends
         }
 
+        /// <summary>The square frame as last drawn (screen pixels), so the minimap's resize grip can sit on its corner.</summary>
+        public static Vector2 FrameMin, FrameMax;
+        public static long FrameAt;
+
         public void Draw()
         {
             var cfg = Cfg;
@@ -161,6 +165,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             var frameCx = mapMin.X + mapW / 2f;
             var mapL = frameCx - frameW / 2f; var mapR = frameCx + frameW / 2f;
             var frameBottom = y1; var frameTop = y1 - frameW;
+            FrameMin = new Vector2(mapL, frameTop); FrameMax = new Vector2(mapR, frameBottom); FrameAt = Environment.TickCount64;   // for the resize grip
             var gapX = cfg.MapSideGap * s;
             if (cfg.MatchClockCoords)
             {
