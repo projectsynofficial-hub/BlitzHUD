@@ -84,16 +84,20 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
 
                 var self = KingdomHeartsPlugin.Ot.LocalPlayer;
                 IPlayerCharacter? speaker = null;
+                // Commsphere shows NPC speech ("| Guard says: Halt!") as the NPC talking: an emote with no sender
+                var npc = type == 28 && string.IsNullOrWhiteSpace(msg.Sender.TextValue);
                 var isSelf = msg.SourceKind == XivChatRelationKind.LocalPlayer || type == 12; // outgoing tells sit over you
                 if (type == 29)
                 {
                     // standard emotes: "You dote upon X." is yours; otherwise the emoter is the first name in the line
                     var line = msg.Message.TextValue.TrimStart();
                     if (line.StartsWith("You ", StringComparison.OrdinalIgnoreCase) || line.StartsWith("You'", StringComparison.OrdinalIgnoreCase)) isSelf = true;
-                    speaker = isSelf ? self : FirstNamed(line);
+                    speaker = isSelf ? self : Renamed(msg.Message, line) ?? FirstNamed(line);
                 }
                 else if (isSelf)
                     speaker = self;
+                else if (npc)
+                    return;   // another player's NPC line: their name is gone, and a name inside the speech isn't who's talking
                 else
                     speaker = Find(msg.Sender) ?? Find(msg.Message);
 
@@ -109,6 +113,7 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
                 var body = StripWorlds(msg.Message);
                 string text = type switch
                 {
+                    28 when npc => body,
                     28 => $"{speaker.Name.TextValue} {body}",   // custom emote: "Name does a thing."
                     _ => body,
                 };
@@ -159,6 +164,18 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
                           .OrderByDescending(p => p.Name.TextValue.Length).FirstOrDefault();
         }
 
+        /// <summary>
+        /// Commsphere can show an emote under the person's RP name, so their real name isn't in the text any more.
+        /// The player link in the line still says who it is. Null when the real name is there (nothing was renamed).
+        /// </summary>
+        private static IPlayerCharacter? Renamed(SeString s, string line)
+        {
+            var pp = s.Payloads.OfType<PlayerPayload>().FirstOrDefault();
+            if (pp == null || string.IsNullOrEmpty(pp.PlayerName) || line.Contains(pp.PlayerName)) return null;
+            return KingdomHeartsPlugin.Ot.OfType<IPlayerCharacter>()
+                .FirstOrDefault(p => p.Name.TextValue == pp.PlayerName && p.HomeWorld.RowId == pp.World.RowId);
+        }
+
         /// <summary>The nearby player whose name appears earliest in the text (the one doing the emote).</summary>
         private static IPlayerCharacter? FirstNamed(string text)
         {
@@ -187,6 +204,9 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
                 text = System.Text.RegularExpressions.Regex.Replace(text,
                     System.Text.RegularExpressions.Regex.Escape(pp.PlayerName) + @"[\uE000-\uF8FF]?\s?" + System.Text.RegularExpressions.Regex.Escape(world),
                     pp.PlayerName);
+                // shown under an RP name instead (Commsphere): the world is still stuck to the end of it
+                if (!text.Contains(pp.PlayerName))
+                    text = new System.Text.RegularExpressions.Regex(@"(?<=\w)[\uE000-\uF8FF]?" + System.Text.RegularExpressions.Regex.Escape(world) + @"\b").Replace(text, "", 1);
             }
             return text;
         }

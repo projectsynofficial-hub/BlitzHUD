@@ -77,10 +77,7 @@ namespace KingdomHeartsPlugin
                 HelpMessage = "Toggles the Blitz HUD."
             });
 
-            Cm.AddHandler(RollCommand, new CommandInfo(OnRollCommand)
-            {
-                HelpMessage = "Roll dice into your current chat channel, e.g. /roll 1d20+5 Perception or /roll 2d6+1d4-1."
-            });
+            TakeRoll();
 
             Pi.UiBuilder.Draw += DrawUi;
             Pi.UiBuilder.OpenMainUi += ToggleMainVisibility;
@@ -105,7 +102,7 @@ namespace KingdomHeartsPlugin
 
             Cm.RemoveHandler(SettingsCommand);
             Cm.RemoveHandler(ToggleCommand);
-            Cm.RemoveHandler(RollCommand);
+            if (_rollOurs) Cm.RemoveHandler(RollCommand);
 
             Fw.Update -= OnUpdate;
 
@@ -123,6 +120,7 @@ namespace KingdomHeartsPlugin
 
             UiSpeed = Timer.ElapsedMilliseconds / 1000f;
             Timer.Restart();
+            if (!_rollOurs && Environment.TickCount64 >= _rollCheck) TakeRoll();
             Ui.OnUpdate();
         }
 
@@ -132,10 +130,28 @@ namespace KingdomHeartsPlugin
         }
 
         private const string RollCommand = "/roll";
+        private bool _rollOurs;
+        private long _rollCheck = Environment.TickCount64 + 2000;
+
+        /// <summary>
+        /// Takes /roll if nobody has it. Commsphere has the same /roll (same dice, same chat line), so whichever
+        /// plugin got there first keeps it, and this one picks it up if the other is turned off.
+        /// </summary>
+        private void TakeRoll()
+        {
+            _rollCheck = Environment.TickCount64 + 2000;
+            if (Cm.Commands.ContainsKey(RollCommand)) return;
+            _rollOurs = Cm.AddHandler(RollCommand, new CommandInfo(OnRollCommand)
+            {
+                HelpMessage = "Roll dice into your current chat channel, e.g. /roll 1d20+5 Perception or /roll 2d6+1d4-1. With Commsphere, your profile's stats too: /roll Agility."
+            });
+        }
 
         /// <summary>/roll 1d20+5 Perception: rolls and posts "[Roll] 1d20+5 (Perception): [14] +5 = 19" to your current channel.</summary>
         private void OnRollCommand(string command, string args)
         {
+            args = AskCommsphere(args);
+            if (args.StartsWith('!')) { Chat.PrintError("Roll: " + args[1..]); return; }
             var line = UIElements.Bubbles.Dice.Make(args, out var error);
             if (line == null) { Chat.PrintError("Roll: " + error); return; }
             Fw.RunOnTick(() =>
@@ -143,6 +159,16 @@ namespace KingdomHeartsPlugin
                 try { global::ChatTwo.GameFunctions.ChatBox.SendMessage(line); }
                 catch (System.Exception e) { Chat.PrintError("Roll: couldn't send it (" + e.Message + ")"); }
             });
+        }
+
+        /// <summary>
+        /// "/roll Agility": stats live on the Commsphere profile, so ask it what to roll ("1d20+5 Perception").
+        /// Without Commsphere, or with ordinary dice, the text comes back as typed. "!..." is why it can't.
+        /// </summary>
+        private static string AskCommsphere(string args)
+        {
+            try { return Pi.GetIpcSubscriber<string, string>("Commsphere.RollText").InvokeFunc(args) ?? args; }
+            catch { return args; }
         }
 
         private void OnSettingsCommand(string command, string args)
