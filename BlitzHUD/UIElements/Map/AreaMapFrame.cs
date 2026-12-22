@@ -376,6 +376,8 @@ namespace KingdomHeartsPlugin.UIElements.Map
         public void Draw()
         {
             DrawMiniPointer();
+            _bigLooks.Draw();
+            _miniLooks.Draw();
             if (!Cfg.MapWindowTheme || KingdomHeartsPlugin.Gui.GameUiHidden) return;
             var a = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName("AreaMap", 1).Address;
             if (a == null || !a->IsVisible || a->RootNode == null) return;

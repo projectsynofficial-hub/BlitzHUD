@@ -42,7 +42,9 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 try
                 {
                     var a = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName(Lists[i], 1).Address;
-                    if (a == null || !a->IsVisible) continue;
+                    // after a match or raid the game keeps these lists "visible" with their old letters: they only
+                    // count in a duty, and while that alliance really has players
+                    if (a == null || !a->IsVisible || !InDuty || !HasPlayers(i)) continue;
                     Found[i] = Scan(&a->UldManager, 0);
                 }
                 catch
@@ -50,6 +52,23 @@ namespace KingdomHeartsPlugin.UIElements.Party
                     Found[i] = null;
                 }
             }
+        }
+
+        private static bool InDuty =>
+            KingdomHeartsPlugin.Cond[Dalamud.Game.ClientState.Conditions.ConditionFlag.BoundByDuty]
+            || KingdomHeartsPlugin.Cond[Dalamud.Game.ClientState.Conditions.ConditionFlag.BoundByDuty56]
+            || KingdomHeartsPlugin.Cond[Dalamud.Game.ClientState.Conditions.ConditionFlag.BoundByDuty95];
+
+        private static bool HasPlayers(int list)
+        {
+            var gm = FFXIVClientStructs.FFXIV.Client.Game.Group.GroupManager.Instance();
+            if (gm == null) return false;
+            for (var k = list * 8; k < list * 8 + 8 && k < gm->MainGroup.AllianceMembers.Length; k++)
+            {
+                var id = gm->MainGroup.AllianceMembers[k].EntityId;
+                if (id != 0 && id != 0xE0000000) return true;
+            }
+            return false;
         }
 
         // the letter is a small text in the list's header; look through the list and its parts
