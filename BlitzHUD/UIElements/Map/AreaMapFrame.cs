@@ -122,7 +122,8 @@ namespace KingdomHeartsPlugin.UIElements.Map
             var ffx = style == 2 && Cfg.MinimapFfxPointer;
             // best: swap the arrow's own picture for FFX's pointer (the game still places and turns it)
             var found = ffx && pin != null ? MinimapPointerArt.SourcesOf(pin) : new List<MinimapPointerArt.Source>();
-            _pointerArt.Update(found, Cfg.ArtMinimap);
+            // (nothing to read for a moment, as in a loading screen: leave the swap alone rather than take it off and put it back)
+            if (!ffx || found.Count > 0) _pointerArt.Update(found, Cfg.ArtMinimap);
             // nothing else is touched: until the swap is in, the game's own arrow shows as it always did
             _pinValid = false;
             if (_pinHidden != 0) { if (pin != null && (nint)pin == _pinHidden) TintPin(pin, false); _pinHidden = 0; }

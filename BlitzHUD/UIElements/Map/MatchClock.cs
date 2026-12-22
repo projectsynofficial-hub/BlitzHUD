@@ -253,27 +253,25 @@ namespace KingdomHeartsPlugin.UIElements.Map
         private long _wxScan;
         private readonly System.Collections.Generic.List<nint> _weatherNodes = new();   // the game's weather icon (hidden; redrawn in the left module)
 
-        /// <summary>Left module: WX, the current weather icon and its name.</summary>
-        private void CollectCorner(AtkUldManager* m, Vector2 corner, float radius, int depth)
+        /// <summary>
+        /// The game's weather icon, by name, and the small pictures that belong to it (same parent, same corner).
+        /// Never anything inside the map's markers: the game reuses those, so a marker that once passed this corner
+        /// would later be your own pointer or a quest objective, and it would stay hidden.
+        /// </summary>
+        private void CollectWeather(AtkUnitBase* a, Vector2 corner, float radius)
         {
-            if (m == null || m->NodeList == null || depth > 3) return;
-            for (var i = 0; i < m->NodeListCount; i++)
+            var icon = (AtkResNode*)((FFXIVClientStructs.FFXIV.Client.UI.AddonNaviMap*)a)->WeatherIcon;
+            if (icon == null) return;
+            if (!_weatherNodes.Contains((nint)icon)) _weatherNodes.Add((nint)icon);
+            if (icon->ParentNode == null) return;
+            for (var n = icon->ParentNode->ChildNode; n != null; n = n->PrevSiblingNode)
             {
-                var n = m->NodeList[i];
-                if (n == null || !n->IsVisible()) continue;
-                if (n->Type == NodeType.Image)
-                {
-                    var sc = ChainScale(n);
-                    var w = n->Width * sc; var h = n->Height * sc;
-                    if (w < 10 || w > 70 || h < 10 || h > 70) continue;          // icon-sized only (skips the frame art)
-                    var c = new Vector2(n->ScreenX + w / 2f, n->ScreenY + h / 2f);
-                    if (Vector2.Distance(c, corner) < radius) _weatherNodes.Add((nint)n);
-                }
-                else if ((ushort)n->Type >= 1000)
-                {
-                    var comp = ((AtkComponentNode*)n)->Component;
-                    if (comp != null) CollectCorner(&comp->UldManager, corner, radius, depth + 1);
-                }
+                if (n->Type != NodeType.Image || !n->IsVisible() || _weatherNodes.Contains((nint)n)) continue;
+                var sc = ChainScale(n);
+                var w = n->Width * sc; var h = n->Height * sc;
+                if (w < 10 || w > 70 || h < 10 || h > 70) continue;          // icon-sized only (skips the frame art)
+                var c = new Vector2(n->ScreenX + w / 2f, n->ScreenY + h / 2f);
+                if (Vector2.Distance(c, corner) < radius) _weatherNodes.Add((nint)n);
             }
         }
 
@@ -286,15 +284,12 @@ namespace KingdomHeartsPlugin.UIElements.Map
 
         private void DrawWeather(ImDrawListPtr dl, AtkUnitBase* a, Vector2 topRight, Vector2 frameCorner, float frameW, float s)
         {
-            // hide the game's weather icon: small images (also inside the map's sub-components) near the frame's top-right corner
+            // hide the game's own weather icon
             if (_wxAddon != (nint)a) { _weatherNodes.Clear(); _wxAddon = (nint)a; }   // the map window was rebuilt: old nodes are gone
             if (_weatherNodes.Count == 0 || Environment.TickCount64 - _wxScan > 2000)
             {
                 _wxScan = Environment.TickCount64;
-                var found = new System.Collections.Generic.List<nint>(_weatherNodes);
-                _weatherNodes.Clear();
-                CollectCorner(&a->UldManager, frameCorner, frameW * .24f, 0);
-                foreach (var p in found) if (!_weatherNodes.Contains(p)) _weatherNodes.Add(p);   // keep hiding ones found earlier
+                CollectWeather(a, frameCorner, frameW * .24f);
             }
             foreach (var p in _weatherNodes) { ((AtkResNode*)p)->Color.A = 0; ((AtkResNode*)p)->NodeFlags &= ~NodeFlags.Visible; }
 
