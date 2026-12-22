@@ -268,7 +268,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
         /// long, narrow yellow triangle centred on the middle (no outline, nothing filled behind it). It points the
         /// way the original arrow pointed in its picture. RGBA, smoothed (4x4 samples a pixel).
         /// </summary>
-        private static byte[] Pointer(int w, int h, float angle)
+        internal static byte[] Pointer(int w, int h, float angle, bool ring = true, float size = 1f)
         {
             var px = new byte[w * h * 4];
             var s = Math.Min(w, h);
@@ -277,9 +277,9 @@ namespace KingdomHeartsPlugin.UIElements.Map
             var ringW = MathF.Max(1.1f, s * 0.045f);       // thin, like FFX's
             var (sn, cs) = MathF.SinCos(angle);
             (float x, float y) Turn(float dx, float dy) => (cx + dx * cs - dy * sn, cy + dx * sn + dy * cs);   // clockwise on screen
-            var tip = Turn(0, -s * 0.27f);                 // long and narrow, spanning about a ring radius each way
-            var bl = Turn(-s * 0.165f, s * 0.235f);
-            var br = Turn(s * 0.165f, s * 0.235f);
+            var tip = Turn(0, -s * 0.27f * size);                 // long and narrow, spanning about a ring radius each way
+            var bl = Turn(-s * 0.165f * size, s * 0.235f * size);
+            var br = Turn(s * 0.165f * size, s * 0.235f * size);
             for (var y = 0; y < h; y++)
             for (var x = 0; x < w; x++)
             {
@@ -290,7 +290,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
                     var fx = x + (sx + .5f) / 4f; var fy = y + (sy + .5f) / 4f;
                     var d = MathF.Sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy));
                     if (Inside(fx, fy, tip, bl, br, out _)) { r += 228; g += 212; b += 62; a += 1; }                 // FFX yellow
-                    else if (MathF.Abs(d - ringR) < ringW / 2f)
+                    else if (ring && MathF.Abs(d - ringR) < ringW / 2f)
                     {
                         var mid = 1f - MathF.Abs(d - ringR) / (ringW / 2f);                                          // brighter along the middle
                         r += 215 + 30 * mid; g += 95 + 60 * mid; b += 215 + 30 * mid; a += 1;                        // magenta-pink
@@ -318,7 +318,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
         }
 
         /// <summary>An uncompressed B8G8R8A8 .tex: the game's 80-byte header, then the pixels.</summary>
-        private static byte[] Tex(byte[] rgba, int w, int h)   // rgba: B8G8R8A8 pixels
+        internal static byte[] Tex(byte[] rgba, int w, int h)   // rgba: B8G8R8A8 pixels
         {
             var o = new byte[80 + w * h * 4];
             BitConverter.GetBytes(0x00800000u).CopyTo(o, 0);   // attribute: 2D texture
@@ -330,6 +330,60 @@ namespace KingdomHeartsPlugin.UIElements.Map
             BitConverter.GetBytes(80u).CopyTo(o, 28);          // the only mip starts after the header
             Buffer.BlockCopy(rgba, 0, o, 80, w * h * 4);   // already B8G8R8A8
             return o;
+        }
+    }
+
+    /// <summary>
+    /// The party member dot (game icon 060421) swapped for a small version of the player's pointer without the ring.
+    /// It points straight up; MapMarkerLooks turns each one the way that member faces.
+    /// </summary>
+    internal sealed class PartyPointerArt
+    {
+        private const string Tag = "BlitzHUD.PartyPointer";
+        private const int Priority = 9001;
+        private const string Icon = "ui/icon/060000/060421";
+        private bool _on;
+        private long _next;
+
+        /// <summary>Framework thread. plainSeen: an unswapped dot is on the map, so try again now and then.</summary>
+        public void Update(bool on, bool plainSeen)
+        {
+            if (!on) { if (_on) Remove(); return; }
+            var now = Environment.TickCount64;
+            if (now < _next || (_on && !plainSeen)) return;
+            _next = now + (_on ? 30000 : 3000);
+            try
+            {
+                var dir = Path.Combine(KingdomHeartsPlugin.Pi.GetPluginConfigDirectory(), "PointerArt");
+                Directory.CreateDirectory(dir);
+                var map = new Dictionary<string, string>();
+                foreach (var (end, size) in new[] { (".tex", 32), ("_hr1.tex", 64) })   // the icon's own two sizes
+                {
+                    var px = MinimapPointerArt.Pointer(size, size, 0f, false, 0.72f);
+                    for (var i = 0; i < px.Length; i += 4) (px[i], px[i + 2]) = (px[i + 2], px[i]);   // RGBA into BGRA
+                    var file = Path.Combine(dir, "060421" + end);
+                    var tex = MinimapPointerArt.Tex(px, size, size);
+                    if (!File.Exists(file) || new FileInfo(file).Length != tex.Length || !File.ReadAllBytes(file).AsSpan().SequenceEqual(tex)) File.WriteAllBytes(file, tex);
+                    map[Icon + end] = file;
+                }
+                int result;
+                try { result = KingdomHeartsPlugin.Pi.GetIpcSubscriber<string, Dictionary<string, string>, string, int, int>("Penumbra.AddTemporaryModAll.V5").InvokeFunc(Tag, map, string.Empty, Priority); }
+                catch { result = KingdomHeartsPlugin.Pi.GetIpcSubscriber<string, Dictionary<string, string>, string, int, int>("Penumbra.AddTemporaryModAll").InvokeFunc(Tag, map, string.Empty, Priority); }
+                _on = result is 0 or 1;
+                if (_on) _next = now + 30000;
+            }
+            catch { /* Penumbra not loaded yet: try again shortly */ }
+        }
+
+        public void Remove()
+        {
+            _on = false;
+            try { KingdomHeartsPlugin.Pi.GetIpcSubscriber<string, int, int>("Penumbra.RemoveTemporaryModAll.V5").InvokeFunc(Tag, Priority); }
+            catch
+            {
+                try { KingdomHeartsPlugin.Pi.GetIpcSubscriber<string, int, int>("Penumbra.RemoveTemporaryModAll").InvokeFunc(Tag, Priority); }
+                catch { /* Penumbra not loaded */ }
+            }
         }
     }
 }

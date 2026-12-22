@@ -65,6 +65,8 @@ namespace KingdomHeartsPlugin.UIElements.Map
         private nint _pinHidden;
         private readonly MinimapPointerArt _pointerArt = new();
         private readonly MapRecolorArt _mapArt = new();
+        private readonly PartyPointerArt _partyArt = new();
+        private readonly MapMarkerLooks _miniLooks = new(), _bigLooks = new();   // party pointers and edge arrows
         public string MapColourStatus => _mapArt.Status;
 
         /// <summary>
@@ -113,7 +115,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 else { var m = &a->UldManager; for (var i = 0; i < m->NodeListCount; i++) Mini(m->NodeList[i], style, 0); }
             }
             _miniTinted = style != 0;
-            // FATE and quest area circles on the minimap: gold, like the big map
+            // FATE circles on the minimap: red, like the big map
             { var mm = &a->UldManager; for (var i = 0; i < mm->NodeListCount; i++) MiniCircles(mm->NodeList[i], style != 0, img, 0); }
             if (style == 0 && !(Cfg.MapWindowTheme && Cfg.MapRecolor)) _mapArt.Clear();
 
@@ -124,6 +126,8 @@ namespace KingdomHeartsPlugin.UIElements.Map
             var found = ffx && pin != null ? MinimapPointerArt.SourcesOf(pin) : new List<MinimapPointerArt.Source>();
             // (nothing to read for a moment, as in a loading screen: leave the swap alone rather than take it off and put it back)
             if (!ffx || found.Count > 0) _pointerArt.Update(found, Cfg.ArtMinimap);
+            _miniLooks.Update(a, nav, style != 0, ffx);
+            _partyArt.Update(ffx, _miniLooks.SawPlainDot || _bigLooks.SawPlainDot);
             // nothing else is touched: until the swap is in, the game's own arrow shows as it always did
             _pinValid = false;
             if (_pinHidden != 0) { if (pin != null && (nint)pin == _pinHidden) TintPin(pin, false); _pinHidden = 0; }
@@ -179,8 +183,11 @@ namespace KingdomHeartsPlugin.UIElements.Map
             KingdomHeartsPlugin.Lc.UnregisterListener(AddonEvent.PreDraw, "_NaviMap", OnMiniPreDraw);
             KingdomHeartsPlugin.Cs.TerritoryChanged -= PrepareZone;
             _pointerArt.Dispose();
+            _partyArt.Remove();
             _mapArt.Dispose();
             var mini = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName("_NaviMap", 1).Address;
+            if (mini != null) { var mm = &mini->UldManager; for (var i = 0; i < mm->NodeListCount; i++) MiniCircles(mm->NodeList[i], false, null, 0); }
+            if (mini != null) _miniLooks.Update(mini, (FFXIVClientStructs.FFXIV.Client.UI.AddonNaviMap*)mini, false, false);
             if (mini != null && _miniTinted)
             {
                 var nav = (FFXIVClientStructs.FFXIV.Client.UI.AddonNaviMap*)mini;
@@ -193,6 +200,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 if (pin != null && (nint)pin == _pinHidden) TintPin(pin, false);
             }
             var a = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName("AreaMap", 1).Address;
+            if (a != null) _bigLooks.Update(a, null, false, false);
             if (a != null && _tinted) Apply(a, false);
         }
 
@@ -206,6 +214,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             var on = Cfg.MapWindowTheme;
             if (on || _tinted) Apply(a, on);
             _tinted = on;
+            _bigLooks.Update(a, null, false, Cfg.MinimapStyle == 2 && Cfg.MinimapFfxPointer);
         }
 
         private void Apply(AtkUnitBase* a, bool on)
@@ -271,9 +280,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
         }
 
         /// <summary>
-        /// FATE and quest area circles (the shaded rings on the map) in Blitzball gold, so they stand out on the
-        /// blue map instead of blending into it. Only pictures from the game's UI sheets are touched: marker icons
-        /// (ui/icon) and the map picture keep their colours.
+        /// Is this picture the zone's map (or our redrawn copy of it)?
         /// </summary>
         private static bool IsMapFile(AtkResNode* n)
         {
@@ -283,24 +290,31 @@ namespace KingdomHeartsPlugin.UIElements.Map
         }
 
         /// <summary>
-        /// FATE area circles in Blitzball gold. Found by looking at what the map is made of: a FATE circle is two
+        /// FATE area circles in red. Found by looking at what the map is made of: a FATE circle is two
         /// pictures, the round fill (game icon 060496, which the game colours blue itself) and the dotted ring (the
         /// 40x40 spot at 252,32 on the area-map sheet). Only those two are recoloured; when the look is off they're
         /// left to the game, which puts its own blue back.
         /// </summary>
-        private static void AreaCircle(AtkResNode* n, bool on)
+        private void AreaCircle(AtkResNode* n, bool on)
         {
-            if (!on) return;
+            var mine = false;
             foreach (var src in MinimapPointerArt.SourcesOf(n))
             {
                 var fill = src.File.EndsWith("/060496.tex") || src.File.EndsWith("/060496_hr1.tex");
                 var ring = src.File.Contains("areamap") && src.U == 252 && src.V == 32 && src.W == 40 && src.H == 40;
-                if (fill) { Set(n, true, 100, 75, 15, 30, 10, 0); return; }   // the white fill: Blitzball gold
-                if (ring) { Set(n, true, 255, 80, 15, 30, 10, 0); return; }   // the cyan dots: red pushed up, blue down, so they come out gold too
+                if (!fill && !ring) continue;
+                if (!on) { if (_circles.Remove((nint)n)) { if (fill) Set(n, true, 0, 60, 100, 0, 48, 128); else Set(n, false, 100, 100, 100, 0, 0, 0); } return; }   // the game's own blue
+                if (fill) Set(n, true, 100, 14, 12, 30, 0, 0);    // the white fill
+                else Set(n, true, 255, 14, 12, 60, 0, 0);         // the cyan dots: red pushed up, green and blue down
+                _circles.Add((nint)n); mine = true;
             }
+            // the game reuses these pictures: one that stopped being a FATE circle mustn't stay red
+            if (!mine && _circles.Remove((nint)n)) Set(n, false, 100, 100, 100, 0, 0, 0);
         }
 
-        private static void MiniCircles(AtkResNode* n, bool on, AtkResNode* mapImage, int depth)
+        private readonly HashSet<nint> _circles = new();   // the pictures that are red right now
+
+        private void MiniCircles(AtkResNode* n, bool on, AtkResNode* mapImage, int depth)
         {
             if (n == null || depth > 5) return;
             if (n->Type == NodeType.Image && n != mapImage) AreaCircle(n, on);
