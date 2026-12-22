@@ -38,10 +38,48 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             public Vector2 BtnMin, BtnMax;   // that button's box on screen
         }
 
-        // progress bars the game draws in the list (the FATE progress gauge), found while reading it
-        private static readonly List<(Vector2 Min, Vector2 Max)> _gauges = new();
+        private (Vector2 Off, float H, float Px)? _syncAt;   // where the game had its Level Sync button (its middle, from the FATE's name)
+        private (Vector2 Min, Vector2 Max)? _unsync;   // where the Unsync button was drawn this frame (it's ours, so we take its click)
 
         private static Settings Cfg => KingdomHeartsPlugin.Ui.Configuration;
+
+        /// <summary>Are you level synced to the FATE you're in?</summary>
+        private static bool Synced()
+        {
+            var fm = FFXIVClientStructs.FFXIV.Client.Game.Fate.FateManager.Instance();
+            return fm != null && fm->CurrentFate != null && fm->SyncedFateId != 0 && fm->SyncedFateId == fm->CurrentFate->FateId;
+        }
+
+        /// <summary>The game's own command for ending level sync.</summary>
+        private static void Unsync()
+        {
+            var ui = FFXIVClientStructs.FFXIV.Client.UI.UIModule.Instance();
+            if (ui == null) return;
+            var cmd = FFXIVClientStructs.FFXIV.Client.System.String.Utf8String.FromString("/levelsync off");
+            if (cmd == null) return;
+            try { ui->ProcessChatBoxEntry(cmd, 0, false); }
+            finally { cmd->Dtor(true); }
+        }
+
+        /// <summary>A small invisible window over the Unsync button, so clicking it doesn't fall through to the game.</summary>
+        private void UnsyncClick()
+        {
+            if (_unsync is not { } b) return;
+            ImGui.SetNextWindowPos(b.Min);
+            ImGui.SetNextWindowSize(b.Max - b.Min);
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
+            if (ImGui.Begin("##BlitzFateUnsync", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoSavedSettings |
+                                                 ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove))
+            {
+                ImGui.SetCursorPos(Vector2.Zero);
+                var clicked = ImGui.InvisibleButton("##unsync", b.Max - b.Min);
+                if (ImGui.IsItemHovered()) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                if (clicked) Unsync();
+            }
+            ImGui.End();
+            ImGui.PopStyleVar(2);
+        }
 
         /// <summary>The FATE you're in right now: its name and progress (0-100), read from the game.</summary>
         private static (string Name, int Progress)? CurrentFate()
@@ -132,12 +170,7 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                     var comp = ((AtkComponentNode*)n)->Component;
                     if (comp == null) continue;
                     var kind = comp->GetComponentType();
-                    if (kind == ComponentType.GaugeBar)
-                    {
-                        var gs = ChainScale(n) * outerScale;
-                        _gauges.Add((new Vector2(n->ScreenX, n->ScreenY), new Vector2(n->ScreenX + n->Width * gs, n->ScreenY + n->Height * gs)));
-                        continue;
-                    }
+                    if (kind == ComponentType.GaugeBar) continue;   // the FATE gauge: we draw our own
                     Collect(&comp->UldManager, ChainScale(n) * outerScale, lines, kind == ComponentType.Button ? n : button);
                 }
             }
@@ -170,14 +203,14 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             var todo = Addon("_ToDoList");
             var scen = Addon("ScenarioTree");
 
+            _unsync = null;
+
             // hide / restore the game's own art (it stays clickable while transparent)
             if (cfg.TrackerEnabled) { SetHidden(todo, true); _hidTodo = todo != null; } else Restore("_ToDoList", ref _hidTodo);
             if (cfg.MsqBannerEnabled) { SetHidden(scen, true); _hidScenario = scen != null; } else Restore("ScenarioTree", ref _hidScenario);
 
             if (KingdomHeartsPlugin.Gui.GameUiHidden) return;
-            _gauges.Clear();
             var scenLines = cfg.MsqBannerEnabled ? Read(scen) : null;
-            _gauges.Clear();   // only the list's own gauges count
             var todoLines = cfg.TrackerEnabled ? Read(todo) : null;
             if (todoLines == null && scenLines == null) return;
 
@@ -200,6 +233,7 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                 Utilities.OverlayYield.Apply(dl, start, istart);   // fade what's under an open right-click menu or tooltip
             }
             ImGui.End();
+            UnsyncClick();
         }
 
         private float Measure(string s, float px)
@@ -320,6 +354,20 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             var scale = cfg.TrackerTextScale;
             var mouse = ImGui.GetMousePos();
 
+            // the FATE you're in is laid out on its own (name, level and time, progress), so take its lines out first
+            var fate = CurrentFate();
+            if (fate != null)
+            {
+                var at = lines.FindIndex(l => l.Title && !IsTime(l.Text) && string.Equals(l.Text.Trim(), fate.Value.Name, StringComparison.OrdinalIgnoreCase));
+                if (at >= 0)
+                {
+                    var end = at + 1;
+                    while (end < lines.Count && (!lines[end].Title || lines[end].Button || IsTime(lines[end].Text))) end++;
+                    DrawFate(dl, lines.GetRange(at, end - at), fate.Value.Progress, cfg, mouse);
+                    lines.RemoveRange(at, end - at);
+                }
+            }
+
             // group into blocks: a gold title and the lines under it
             var blocks = new List<List<Line>>();
             foreach (var l in lines)
@@ -328,7 +376,6 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                 blocks[^1].Add(l);
             }
 
-            var fate = CurrentFate();
             foreach (var block in blocks)
             {
                 var min = new Vector2(block.Min(l => l.Pos.X), block.Min(l => l.Pos.Y));
@@ -372,17 +419,6 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                 var edgeX = right ? pMax.X : pMin.X;
                 dl.AddLine(new Vector2(edgeX, pMin.Y + 2), new Vector2(edgeX, pMax.Y - 2), ImGui.GetColorU32(Cyan with { W = hover ? 0.9f : 0.45f }), 2f);
 
-                // the FATE you're in: its progress bar, where the game draws its own (or under the block)
-                var isFate = fate != null && block[0].Title && string.Equals(block[0].Text.Trim(), fate.Value.Name, StringComparison.OrdinalIgnoreCase);
-                if (isFate)
-                {
-                    var g = _gauges.FirstOrDefault(r => r.Min.Y >= min.Y - 4 && r.Min.Y <= max.Y + 40);
-                    Vector2 g0, g1;
-                    if (g.Max.X > g.Min.X + 10) { g0 = g.Min; g1 = g.Max; }
-                    else { g0 = new Vector2(textL, max.Y + 6); g1 = new Vector2(textR, max.Y + 6); }
-                    FateBar(dl, g0, g1, fate!.Value.Progress, scale);
-                }
-
                 foreach (var l in block)
                 {
                     if (l.Button) { DrawButton(dl, l, scale, mouse); continue; }
@@ -410,6 +446,127 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                     }
                 }
             }
+        }
+
+        /// <summary>A countdown on its own ("14:01"), with or without the game's clock symbol in front.</summary>
+        private static bool IsTime(string s) => System.Text.RegularExpressions.Regex.IsMatch(s, @"^\W*\d{1,3}:\d{2}\W*$");
+
+        /// <summary>
+        /// The FATE you're in, on one strip: its name, then level on the left and time left on the right, then the
+        /// progress bar under them. The Level Sync button stays where the game has it, as the game takes the click.
+        /// </summary>
+        private void DrawFate(ImDrawListPtr dl, List<Line> block, int progress, Settings cfg, Vector2 mouse)
+        {
+            var scale = cfg.TrackerTextScale;
+            var title = block[0];
+            var time = ""; var infoPx = 0f;
+            var info = new List<string>(); var buttons = new List<Line>();
+            foreach (var l in block.Skip(1))
+            {
+                if (l.Button) buttons.Add(l);
+                else if (IsTime(l.Text)) time = System.Text.RegularExpressions.Regex.Match(l.Text, @"\d{1,3}:\d{2}").Value;
+                else if (!l.Text.EndsWith('%')) { info.Add(l.Text.Replace('\n', ' ')); infoPx = infoPx == 0 ? l.Px : MathF.Min(infoPx, l.Px); }   // (the bar has the percent)
+            }
+            // Level Sync turns into Unsync once you're synced, in the very same spot
+            if (buttons.Count > 0)
+            {
+                var g = buttons[0];
+                var box = g.BtnMax.X > g.BtnMin.X;
+                var gw = Measure(g.Text, g.Px * scale);
+                var gx = g.Align switch { 2 => g.Pos.X + g.Size.X - gw / 2f, 1 => g.Pos.X + g.Size.X / 2f, _ => g.Pos.X + gw / 2f };
+                var (g0, g1) = box ? (g.BtnMin.Y, g.BtnMax.Y) : (g.Pos.Y, g.Pos.Y + g.Size.Y);
+                _syncAt = (new Vector2(gx, (g0 + g1) / 2f) - title.Pos, g1 - g0, g.Px);
+            }
+            else if (Synced())
+            {
+                // (synced before we ever saw the button: where the game puts it, worked out from the name)
+                (Vector2 Off, float H, float Px) s = _syncAt ?? (new Vector2(title.Size.X - title.Px * 4.4f, title.Size.Y / 2f + title.Px * 3.7f), title.Px * 1.4f, title.Px * 0.85f);
+                var mid = title.Pos + s.Off;
+                var half = new Vector2(Measure("Unsync", s.Px * scale) + s.Px * scale * 2.2f, MathF.Max(s.Px * scale * 1.6f, s.H)) / 2f;
+                _unsync = (mid - half, mid + half);
+                buttons.Add(new Line { Text = "Unsync", Px = s.Px, Align = 1, Button = true, Pos = mid - half, Size = half * 2f, BtnMin = mid - half, BtnMax = mid + half });
+            }
+            if (infoPx == 0) infoPx = title.Px * 0.9f;
+            infoPx *= scale;
+
+            // where the name really is
+            var tpx = title.Px * scale;
+            var rows = Wrap(title.Text, tpx, MathF.Max(title.Size.X, 40f) + 8f);
+            var tw = rows.Count > 0 ? rows.Max(x => x.w) : 0f;
+            var right = title.Align == 2;
+            var tl = title.Align switch { 2 => title.Pos.X + title.Size.X - tw, 1 => title.Pos.X + (title.Size.X - tw) / 2f, _ => title.Pos.X };
+            var tr = tl + tw;
+            var th = rows.Count * tpx * 1.18f;
+            var titleBottom = title.Pos.Y + MathF.Max(0f, (title.Size.Y - th) / 2f) + th;
+
+            // level and time share a row when they fit
+            var first = info.Count > 0 ? info[0] : "";
+            var timeW = time != "" ? Measure(time, infoPx) : 0f;
+            var wide = MathF.Max(150f * scale, Measure(first, infoPx) + timeW + 18f * scale);
+            foreach (var s in info.Skip(1)) wide = MathF.Max(wide, Measure(s, infoPx));
+            float x0, x1;
+            if (right) { x1 = tr; x0 = MathF.Min(tl, tr - wide); } else { x0 = tl; x1 = MathF.Max(tr, tl + wide); }
+
+            var lh = infoPx * 1.18f;
+            var infoRows = Math.Max(info.Count, time != "" ? 1 : 0);
+            var barH = MathF.Max(8f, 9f * scale);
+            var need = infoRows * lh + 5f + barH;
+            var top = titleBottom + 5f;
+            var bottom = top + need;
+            float BtnTop(Line l) { var a = l.BtnMax.X > l.BtnMin.X ? l.BtnMin.Y : l.Pos.Y; var b = l.BtnMax.X > l.BtnMin.X ? l.BtnMax.Y : l.Pos.Y + l.Size.Y; var h = MathF.Max(l.Px * scale * 1.6f, b - a); return (a + b) / 2f - h / 2f; }
+            float BtnBottom(Line l) { var a = l.BtnMax.X > l.BtnMin.X ? l.BtnMin.Y : l.Pos.Y; var b = l.BtnMax.X > l.BtnMin.X ? l.BtnMax.Y : l.Pos.Y + l.Size.Y; return a + b - BtnTop(l); }
+            if (buttons.Count > 0)
+            {
+                // the room between the name and the button: sit in the middle of it, never under the button
+                var room = buttons.Min(BtnTop) - 5f - bottom;
+                top += room < 0 ? MathF.Max(room, -4f) : MathF.Min(room / 2f, 5f);
+                bottom = MathF.Max(top + need, buttons.Max(BtnBottom));
+            }
+
+            // one strip behind all of it
+            var y0 = title.Pos.Y - 4f; var y1 = bottom + 6f;
+            var hover = mouse.X >= x0 - 28 && mouse.X <= x1 + 28 && mouse.Y >= y0 && mouse.Y <= y1;
+            var op = Math.Clamp(cfg.TrackerPanelOpacity, 0f, 1f) * (hover ? 1.35f : 1f);
+            var solid = ImGui.GetColorU32(Navy with { W = Math.Min(0.95f, op) });
+            var clear = ImGui.GetColorU32(Navy with { W = 0f });
+            const float fade = 26f;
+            if (right)
+            {
+                dl.AddRectFilledMultiColor(new Vector2(x0 - 10 - fade, y0), new Vector2(x0 - 10, y1), clear, solid, solid, clear);
+                dl.AddRectFilled(new Vector2(x0 - 10, y0), new Vector2(x1 + 28, y1), solid);
+            }
+            else
+            {
+                dl.AddRectFilled(new Vector2(x0 - 28, y0), new Vector2(x1 + 10, y1), solid);
+                dl.AddRectFilledMultiColor(new Vector2(x1 + 10, y0), new Vector2(x1 + 10 + fade, y1), solid, clear, clear, solid);
+            }
+            var edge = right ? x1 + 28 : x0 - 28;
+            dl.AddLine(new Vector2(edge, y0 + 2), new Vector2(edge, y1 - 2), ImGui.GetColorU32(Cyan with { W = hover ? 0.9f : 0.45f }), 2f);
+
+            // the name, with the same ball and underline as a quest
+            DrawText(dl, title, Gold, scale, 1f, out _, out _);
+            var uy = titleBottom - tpx * 0.08f;
+            dl.AddLine(new Vector2(right ? tl - 14 : tl, uy), new Vector2(right ? tr : tr + 14, uy), ImGui.GetColorU32(Gold with { W = 0.55f }), 1f);
+            var r = tpx * 0.33f;
+            Icon(dl, new Vector2(right ? tr + r + 6 : tl - r - 6, title.Pos.Y + title.Size.Y / 2f), r, 1f, false);
+
+            // level on the left, time left on the right, anything else the FATE says under them
+            using (_font!.Push())
+            {
+                var f = ImGui.GetFont();
+                var sh = ImGui.GetColorU32(new Vector4(0, 0, 0, 0.85f));
+                void Put(string s, float x, float y, Vector4 col)
+                {
+                    dl.AddText(f, infoPx, new Vector2(x + 1, y + 1), sh, s);
+                    dl.AddText(f, infoPx, new Vector2(x, y), ImGui.GetColorU32(col), s);
+                }
+                for (var i = 0; i < info.Count; i++) Put(info[i], x0, top + i * lh, Body);
+                if (time != "") Put(time, x1 - timeW, top, Body);
+            }
+
+            var by = top + infoRows * lh + 5f;
+            FateBar(dl, new Vector2(x0, by), new Vector2(x1, by + barH), progress, scale);
+            foreach (var l in buttons) DrawButton(dl, l, scale, mouse);
         }
 
         /// <summary>The FATE progress gauge: a thin Blitzball meter, cyan to gold, with the percent at its end.</summary>
