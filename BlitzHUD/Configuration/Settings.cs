@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Dalamud.Configuration;
 using Dalamud.Plugin;
 using KingdomHeartsPlugin.Enums;
@@ -131,6 +131,7 @@ namespace KingdomHeartsPlugin.Configuration
         #region Minimap match clock
 
         public bool MatchClockEnabled { get; set; } = true;
+        public bool MapWindowTheme { get; set; } = true;   // the big map (M) in the Blitz theme
         public float MatchClockScale { get; set; } = 1f;
         public float MatchClockX { get; set; } = 0f;
         public float MatchClockY { get; set; } = 0f;

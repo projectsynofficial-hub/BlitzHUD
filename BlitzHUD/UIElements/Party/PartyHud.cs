@@ -38,6 +38,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
             public IBattleChara? Chara;
             public bool Away;          // in another area (the game sends no HP/job/level for them)
             public bool Afk;           // online status "Away from Keyboard" (only known while they're in your area)
+            public bool Cutscene;      // watching a cutscene
             public string Zone = "";
         }
 
@@ -98,6 +99,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 }
                 else if (mem.JobId > 0) Known[mem.Name] = (mem.JobId, mem.Level);
                 mem.Afk = IsAfk(m.GameObject);
+                mem.Cutscene = InCutscene(m.GameObject, m.Territory.RowId);
                 list.Add(mem);
             }
             var me = KingdomHeartsPlugin.Ot.LocalPlayer;
@@ -108,6 +110,18 @@ namespace KingdomHeartsPlugin.UIElements.Party
                     JobId = me.ClassJob.RowId, EntityId = me.EntityId, Statuses = me.StatusList, Chara = me, Afk = IsAfk(me),
                 });
             return list;
+        }
+
+        /// <summary>Watching a cutscene: their online status says so, or (in a duty) the game has hidden them from the zone they're in.</summary>
+        private static bool InCutscene(Dalamud.Game.ClientState.Objects.Types.IGameObject? o, uint territory)
+        {
+            try
+            {
+                if (o is ICharacter c) return c.OnlineStatus.Value.Name.ToString().Contains("Cutscene", StringComparison.OrdinalIgnoreCase);
+                return o == null && territory != 0 && territory == KingdomHeartsPlugin.Cs.TerritoryType
+                       && KingdomHeartsPlugin.Cond[Dalamud.Game.ClientState.Conditions.ConditionFlag.BoundByDuty];
+            }
+            catch { return false; }
         }
 
         private static bool IsAfk(Dalamud.Game.ClientState.Objects.Types.IGameObject? o)
@@ -186,7 +200,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
             return new string(head.Where(ch => ch < '\uE000' || ch > '\uF8FF').ToArray()).Trim();
         }
 
-        // "Lv92 Nova Blitz" / "Lv 92 N. Blitz" (with any slot glyphs around it)
+        // "Lv92 Alex Ward" / "Lv 92 A. Ward" (with any slot glyphs around it)
         private static readonly System.Text.RegularExpressions.Regex RowName =
             new(@"Lv\s*\d+\s*([A-Z][A-Za-z'\-]*\.?\s[A-Z][A-Za-z'\-]*\.?)", System.Text.RegularExpressions.RegexOptions.Compiled);
 
@@ -211,7 +225,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
         }
 
 
-        /// <summary>The game's abbreviated name styles: "N. Blitz", "Nova B.", "N. B.".</summary>
+        /// <summary>The game's abbreviated name styles: "A. Ward", "Alex W.", "A. W.".</summary>
         private static IEnumerable<string> Abbrev(string name)
         {
             var parts = name.Split(' ');
@@ -262,7 +276,8 @@ namespace KingdomHeartsPlugin.UIElements.Party
             SetHidden(a, true); _hid = true;
             if (KingdomHeartsPlugin.Gui.GameUiHidden) return;
 
-            var rows = Rows(a, Members());
+            var members = Members();
+            var rows = Rows(a, members);
             if (rows.Count == 0) { SetHidden(a, false); _hid = false; return; }   // couldn't read the list: show the game's own
 
             var dl = ImGui.GetBackgroundDrawList();
@@ -291,6 +306,18 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 max.Y = MathF.Min(max.Y, min.Y + 46f * MathF.Max(.5f, (max.X - min.X) / 320f));   // never taller than a normal row
                 fitted.Add((min, max, m, slot));
             }
+            // members the game's list has no row for right now (it drops people watching a cutscene): add them underneath
+            var placed = new HashSet<string>(fitted.Select(r => r.m.Name));
+            var missing = members.Where(x => x.Name.Length > 0 && !placed.Contains(x.Name)).ToList();
+            if (missing.Count > 0 && fitted.Count > 0)
+            {
+                var last = fitted[^1];
+                var rh = last.max.Y - last.min.Y;
+                var step = typical > 8 ? typical : rh + 4f;
+                var yy = last.min.Y;
+                foreach (var mm in missing) { yy += step; fitted.Add((new Vector2(last.min.X, yy), new Vector2(last.max.X, yy + rh), mm, 0)); }
+            }
+
             // shared name column (like the match HUD: names right-aligned, strips start in one column)
             var h0 = fitted[0].max.Y - fitted[0].min.Y;
             var nameCol = fitted.Max(r => TextW(Shown(r.m.Name, cfg), NameSize(h0, cfg))) + 10f * (h0 / 44f);
@@ -345,7 +372,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
 
             // stat strip behind the badge, only as long as its numbers
             var content = PairW(hpTxt, numS, "HP") + gap + (dead ? TextW("KO", numS) : showMp ? PairW(mpTxt, numS * .8f, "MP") : 0) + gap + PairW(lvTxt, numS * .8f, "LV")
-                          + (m.Afk ? gap + TextW("AWAY", numS * .72f) : 0);
+                          + (m.Afk ? gap + TextW("AWAY", numS * .72f) : 0) + (m.Cutscene ? gap + TextW("CUTSCENE", numS * .72f) : 0);
             var sMin = new Vector2(bc.X, top);
             var sMax = new Vector2(bc.X + br + 6 * s + content + 10 * s, top + sh);
             var team = new Vector4(0.10f, 0.20f, 0.52f, (hover ? .92f : .80f) * fade);
@@ -376,7 +403,8 @@ namespace KingdomHeartsPlugin.UIElements.Party
             if (dead) { Outlined(dl, new Vector2(after + gap, ny), numS, new Vector4(1f, .35f, .3f, 1f), "KO"); after += gap + TextW("KO", numS); }
             else if (showMp) after = Pair(dl, after + gap, ny + numS * .14f, numS * .8f, mpTxt, "MP", fade);
             after = Pair(dl, after + gap, ny + numS * .14f, numS * .8f, lvTxt, "LV", fade);
-            if (m.Afk) Outlined(dl, new Vector2(after + gap, ny + numS * .2f), numS * .72f, Gold, "AWAY", .8f);
+            if (m.Afk) { Outlined(dl, new Vector2(after + gap, ny + numS * .2f), numS * .72f, Gold, "AWAY", .8f); after += gap + TextW("AWAY", numS * .72f); }
+            if (m.Cutscene) Outlined(dl, new Vector2(after + gap, ny + numS * .2f), numS * .72f, Violet, "CUTSCENE", .8f);
 
             // HP bar under the strip, same width (angled, player-HUD blue; red-orange below 25 %)
             var hpF = m.MaxHp > 0 ? Math.Clamp(m.Hp / (float)m.MaxHp, 0f, 1f) : 0f;
@@ -422,9 +450,9 @@ namespace KingdomHeartsPlugin.UIElements.Party
         /// <summary>A member in another area: dimmed badge (last known job, dashed ring, arrow) and the zone they're in.</summary>
         private static void DrawAway(ImDrawListPtr dl, Member m, int slot, float top, float sh, Vector2 bc, float br, float fs, float numS, float s, bool targeted, bool hover)
         {
-            var zone = string.IsNullOrWhiteSpace(m.Zone) ? "another area" : m.Zone;
+            var zone = m.Cutscene ? "Watching a cutscene" : string.IsNullOrWhiteSpace(m.Zone) ? "another area" : m.Zone;
             var tagS = numS * .72f;
-            var tag = m.Afk ? "AWAY" : "";
+            var tag = m.Cutscene ? "" : m.Afk ? "AWAY" : "";
             var content = (tag.Length > 0 ? TextW(tag, tagS) + 8 * s : 0) + TextW(zone, numS * .9f) + (m.Level > 0 ? 10 * s + TextW(m.Level.ToString(), numS * .8f) + 2 + TextW("LV", numS * .8f * .64f) : 0);
             var sMin = new Vector2(bc.X, top);
             var sMax = new Vector2(bc.X + br + 6 * s + content + 12 * s, top + sh);

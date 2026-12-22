@@ -6,12 +6,13 @@ namespace KingdomHeartsPlugin.Utilities
 {
     /// <summary>
     /// Our overlays are drawn on top of the game's own windows, so a right-click menu opened over them ends up underneath.
-    /// While such a menu is open, any overlay that overlaps it is faded right down so the menu can be read and clicked.
+    /// While such a menu (or a hover tooltip) is open, any overlay that overlaps it is faded right down so it can be read and clicked.
     /// </summary>
     public static unsafe class OverlayYield
     {
         private static readonly string[] Menus =
-            { "ContextMenu", "AddonContextMenuTitle", "ContextMenuTitle", "ContextIconMenu", "AddonContextSub", "SelectString", "SelectIconString", "SelectYesno" };
+            { "ContextMenu", "AddonContextMenuTitle", "ContextMenuTitle", "ContextIconMenu", "AddonContextSub", "SelectString", "SelectIconString", "SelectYesno",
+              "ActionDetail", "ItemDetail", "Tooltip" };   // hover tooltips for actions, items and buttons
 
         private const float Faded = 0.12f;
         private static int _frame = -1;

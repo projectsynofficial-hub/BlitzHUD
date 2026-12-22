@@ -89,10 +89,13 @@ namespace KingdomHeartsPlugin.UIElements.Dock
             if (Environment.TickCount64 - _popupAt > 600) { _popup = 0; return; }
             var u = (AtkUnitBase*)_popup;
             if (u == null || !u->IsVisible || u->RootNode == null) return;
-            var want = _dockBottom + 6f + Cfg.DockMenuGap;
-            var top = u->RootNode->ScreenY;
-            if (top < want && top > _dockMin.Y - 40)   // opened at/under the dock and too close
-                u->SetPosition(u->X, (short)MathF.Round(u->Y + (want - top)));
+            // use the window's own position (it changes the moment we move it; the node's screen position only
+            // catches up a frame later, which made it get pushed down twice), and only move a menu that's
+            // actually covering the dock, straight to just below it
+            var want = MathF.Round(_dockBottom + 6f + Cfg.DockMenuGap);
+            float top = u->Y, left = u->X, right = left + u->RootNode->Width * u->Scale;
+            var overDock = right > _dockMin.X && left < _dockMax.X && top < _dockBottom && top > _dockMin.Y - 40;
+            if (overDock) u->SetPosition(u->X, (short)want);
         }
 
         /// <summary>Puts the game's name-plate layer back at the top-left if an earlier version nudged it.</summary>

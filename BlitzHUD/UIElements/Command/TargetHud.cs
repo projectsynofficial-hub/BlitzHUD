@@ -117,8 +117,9 @@ namespace KingdomHeartsPlugin.UIElements.Command
             _redirect.Update(Cfg.HideNativeArrow);
             _art.Update(KingdomHeartsPlugin.Ui.Configuration);
             var cs = KingdomHeartsPlugin.Cs;
-            if (!cs.IsLoggedIn || cs.IsPvP) { _ringApplied = null; ResetSound(); return; }
-            if (!KingdomHeartsPlugin.Gui.GameUiHidden && _ringApplied != Cfg.HideNativeRing)
+            if (!cs.IsLoggedIn) { _ringApplied = null; ResetSound(); return; }
+            // PvP: the target gauge and sounds work as usual; only the /targetring command is left alone there
+            if (!cs.IsPvP && !KingdomHeartsPlugin.Gui.GameUiHidden && _ringApplied != Cfg.HideNativeRing)
             {
                 _ringApplied = Cfg.HideNativeRing;
                 try
@@ -174,7 +175,7 @@ namespace KingdomHeartsPlugin.UIElements.Command
         {
             _screen = ImGui.GetIO().DisplaySize;
             var cs = KingdomHeartsPlugin.Cs;
-            if (!cs.IsLoggedIn || cs.IsPvP || KingdomHeartsPlugin.Gui.GameUiHidden)
+            if (!cs.IsLoggedIn || KingdomHeartsPlugin.Gui.GameUiHidden)
             { _lastLock = _lastSoft = _lastTarget = 0; _lockAge = _softAge = _trail = 0; return; }
             var hard = Hard();
             var dl = ImGui.GetBackgroundDrawList();

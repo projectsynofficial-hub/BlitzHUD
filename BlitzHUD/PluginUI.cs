@@ -1,4 +1,4 @@
-﻿using Dalamud.Utility;
+using Dalamud.Utility;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Dalamud.Bindings.ImGui;
 using KingdomHeartsPlugin.Configuration;
@@ -71,6 +71,7 @@ namespace KingdomHeartsPlugin
             _dock.Dispose();
             _hotbars.Dispose();
             _matchClock.Dispose();
+            _areaMap.Dispose();
             _targetHud?.Dispose();
             Portrait.Dispose();
             ImageDrawing.Dispose();
@@ -90,6 +91,7 @@ namespace KingdomHeartsPlugin
             // There are other ways to do this, but it is generally best to keep the number of
             // draw delegates as low as possible.
 
+            try { _areaMap.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Map window theme draw failed"); }
             try { Yielding(() => _targetHud?.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Target HUD draw failed"); }
             try { Yielding(() => _hotbars.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Hotbar styling draw failed"); }
             try { Yielding(() => _matchClock.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Match clock draw failed"); }
@@ -112,6 +114,7 @@ namespace KingdomHeartsPlugin
         private readonly global::KingdomHeartsPlugin.UIElements.Party.AllianceHud _alliance = new();
         private readonly global::KingdomHeartsPlugin.UIElements.Dock.DockHud _dock = new();
         private readonly global::KingdomHeartsPlugin.UIElements.Map.MatchClock _matchClock = new();
+        private readonly global::KingdomHeartsPlugin.UIElements.Map.AreaMapFrame _areaMap = new();
         private readonly global::KingdomHeartsPlugin.UIElements.Command.HotbarHud _hotbars = new();
 
         public void StartTargetHud()
@@ -918,6 +921,7 @@ namespace KingdomHeartsPlugin
             ImGui.Text("Match clock, position (POS) and weather (WX) modules");
             ImGui.TextWrapped("Under the minimap, like the Blitzball radar's score strip: day and night are the two halves, with the sun and moon crests and the travelling sphere.");
             var mc = Configuration.MatchClockEnabled; if (ImGui.Checkbox("Match clock under the minimap##MC", ref mc)) Configuration.MatchClockEnabled = mc;
+            var amt = Configuration.MapWindowTheme; if (ImGui.Checkbox("Blitz theme for the big map (M): royal-blue frame, script band, brackets##MC", ref amt)) Configuration.MapWindowTheme = amt;
             var mcc = Configuration.MatchClockCoords; if (ImGui.Checkbox("Position module (left, under the W)##MC", ref mcc)) Configuration.MatchClockCoords = mcc;
             ImGui.SameLine(); var wx = Configuration.MapWeather; if (ImGui.Checkbox("Weather module on the left##MC", ref wx)) Configuration.MapWeather = wx;
             var gap = Configuration.MapSideGap; if (ImGui.SliderFloat("Gap between map and side panels##MC", ref gap, -10f, 20f, "%.0f px")) Configuration.MapSideGap = gap;

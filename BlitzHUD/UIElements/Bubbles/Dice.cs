@@ -11,7 +11,7 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
     /// /roll for chat: "1d20+20+3-2", "2d6+1d4+3", "d20" … with an optional label ("1d20+5 Perception").
     /// The result is posted to your current chat channel as plain text everyone can read:
     ///   [Roll] 1d20+5 (Perception): [14] +5 = 19
-    /// Anyone running Nova Blitz HUD or Blitz HUD sees that line as a dice card in their speech bubbles.
+    /// Anyone running Blitz HUD sees that line as a dice card in their speech bubbles.
     /// </summary>
     public static class Dice
     {
