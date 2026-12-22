@@ -285,6 +285,23 @@ namespace KingdomHeartsPlugin.UIElements.Command
             dl.AddLine(new Vector2(pos.X, pos.Y + fs + 2), new Vector2(pos.X + nw + 2 + uw, pos.Y + fs + 2), U(new Vector4(.33f, .26f, .95f, 1f), .9f), 2f);
         }
 
+        /// <summary>In a PvP match enemy players show as their job, as the game marks them. You, your party and your alliance keep
+        /// their names, and so does everyone in the Wolves' Den.</summary>
+        private static string ShownName(ICharacter t)
+        {
+            if (t is not Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter || !KingdomHeartsPlugin.Cs.IsPvPExcludingDen || Friendly(t)) return t.Name.ToString();
+            var job = t.ClassJob.ValueNullable?.Name.ExtractText() ?? "";
+            return job == "" ? "Player" : System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(job);
+        }
+
+        /// <summary>You, or someone in your party or alliance.</summary>
+        private static unsafe bool Friendly(ICharacter t)
+        {
+            if (t.EntityId == KingdomHeartsPlugin.Ot.LocalPlayer?.EntityId) return true;
+            var gm = FFXIVClientStructs.FFXIV.Client.Game.Group.GroupManager.Instance();
+            return gm != null && (gm->MainGroup.IsEntityIdInParty(t.EntityId) || gm->MainGroup.IsEntityIdInAlliance(t.EntityId));
+        }
+
         private void DrawTarget(ImDrawListPtr dl, IGameObject? hard)
         {
             if (hard is not ICharacter t || t.MaxHp == 0 || t.CurrentHp == 0) { _lastTarget = 0; _trail = 0; return; }
@@ -295,7 +312,7 @@ namespace KingdomHeartsPlugin.UIElements.Command
             _lastTarget = t.GameObjectId;
             var n = Cfg.AdaptiveStocks ? Math.Clamp((int)Math.Ceiling(max / (double)Math.Clamp(Cfg.HpPerStock, 1000, 100000000)), 1, Math.Clamp(Cfg.MaxStocks, 1, 15)) : 1;
             var hostile = (t.StatusFlags & Dalamud.Game.ClientState.Objects.Enums.StatusFlags.Hostile) != 0 || (t is IBattleNpc bn && (byte)bn.BattleNpcKind == 5);   // 5 = enemy combatant
-            var bottom = DrawGauge(dl, t.Name.ToString(), t.Level, cur, max, hp, _trail, n, hostile);
+            var bottom = DrawGauge(dl, ShownName(t), t.Level, cur, max, hp, _trail, n, hostile);
             // the game's own target bar may be turned off, so the gauge carries the cast bar itself
             if (Cfg.ShowTargetCast && t is IBattleChara caster) bottom = DrawCast(dl, caster, bottom);
             if (Cfg.ShowTargetStatuses && t is IBattleChara bc) DrawStatuses(dl, bc, bottom);
