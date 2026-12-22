@@ -172,6 +172,9 @@ namespace KingdomHeartsPlugin.Configuration
         public float HotbarStackGap { get; set; } = 4f;
         public float HotbarSlide { get; set; } = 14f;
         public bool HotbarHeader { get; set; } = true;
+        public float HotbarHeaderX { get; set; } = 0f;          // how far the tab has been dragged from its spot above the top slab
+        public float HotbarHeaderY { get; set; } = 0f;
+        public bool HotbarHeaderLocked { get; set; } = false;
         public string Emblem1 { get; set; } = "";
         public string Emblem2 { get; set; } = "";
         public string Emblem3 { get; set; } = "";

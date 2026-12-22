@@ -7,6 +7,7 @@ using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KingdomHeartsPlugin.Configuration;
+using KingdomHeartsPlugin.Utilities;
 
 namespace KingdomHeartsPlugin.UIElements.Command
 {
@@ -136,12 +137,27 @@ namespace KingdomHeartsPlugin.UIElements.Command
                 drawn.Add((n, min, max, s));
             }
             _spot = default;
-            foreach (var d in drawn) Slab(dl, d.n, d.min, d.max, d.s, d.n == _selected);
-            if (_spot.r > 0) _lock.Draw(dl, _spot.c, _spot.r);   // over the emblem: point at it for the hotbar lock
 
             // header tab on the top slab (the stack's first bar, or Hotbar 1 when not stacked)
             var head = cfg.HotbarStack ? drawn.Where(d => d.n < 4).OrderBy(d => d.min.Y).FirstOrDefault() : drawn.FirstOrDefault(d => d.n == 0);
-            if (head.max.X > head.min.X && cfg.HotbarHeader) Header(dl, head.min, head.s);
+            var header = head.max.X > head.min.X && cfg.HotbarHeader;
+            var tab = header ? DragHeader(cfg, head.min, head.s) : default;
+
+            // everywhere except under an open menu or tooltip, so those can be read
+            var screen = ImGui.GetMainViewport();
+            foreach (var (a, b) in OverlayYield.ClearRegions(screen.Pos, screen.Pos + screen.Size))
+            {
+                dl.PushClipRect(a, b, true);
+                foreach (var d in drawn) Slab(dl, d.n, d.min, d.max, d.s, d.n == _selected);
+                if (header) Header(dl, tab, head.s);
+                dl.PopClipRect();
+            }
+            if (_spot.r > 0)   // over the emblem: point at it for the hotbar lock
+            {
+                int start = dl.VtxBuffer.Size, istart = dl.IdxBuffer.Size;
+                _lock.Draw(dl, _spot.c, _spot.r);
+                OverlayYield.Apply(dl, start, istart);
+            }
         }
 
         private void TrackSelection()
@@ -243,11 +259,60 @@ namespace KingdomHeartsPlugin.UIElements.Command
             _spot = (c, r);
         }
 
-        /// <summary>Header tab: the Blitzball violet bevel plate with the KH header-tab silhouette and an italic gold title.</summary>
-        private static void Header(ImDrawListPtr dl, Vector2 slotMin, float s)
+        private const float HeaderW = 190f, HeaderH = 26f;
+        private bool _dragging;
+
+        /// <summary>
+        /// Where the header tab goes: above the top slab, plus however far it's been dragged. Unlocked, a see-through
+        /// window over it takes the click, so dragging it doesn't turn the camera.
+        /// </summary>
+        private Vector2 DragHeader(Settings cfg, Vector2 slotMin, float s)
         {
-            var padL = 24f * s;
-            var x = slotMin.X - padL + 4 * s; var hh = 26f * s; var y = slotMin.Y - 5f * s - hh - 4f * s; var w = 190f * s;
+            var size = new Vector2(HeaderW, HeaderH) * s;
+            var home = new Vector2(slotMin.X - 20f * s, slotMin.Y - 9f * s - size.Y);
+            var vp = ImGui.GetMainViewport();
+            var (low, high) = (vp.Pos, Vector2.Max(vp.Pos, vp.Pos + vp.Size - size));
+            // always on screen, so it can't be lost
+            Vector2 Spot() => Vector2.Clamp(home + new Vector2(cfg.HotbarHeaderX, cfg.HotbarHeaderY), low, high);
+            if (cfg.HotbarHeaderLocked)
+            {
+                if (_dragging) { _dragging = false; cfg.Save(); }
+                return Spot();
+            }
+
+            var at = Spot();
+            ImGui.SetNextWindowPos(at);
+            ImGui.SetNextWindowSize(size);
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
+            if (ImGui.Begin("##BlitzPlaybookTab", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoSavedSettings |
+                                                   ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove))
+            {
+                ImGui.SetCursorPos(Vector2.Zero);
+                ImGui.InvisibleButton("##tab", size);
+                var held = ImGui.IsItemActive();
+                if (held || ImGui.IsItemHovered()) ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeAll);
+                if (held)
+                {
+                    var moved = ImGui.GetIO().MouseDelta;
+                    if (moved != Vector2.Zero)
+                    {
+                        var to = at + moved - home;
+                        cfg.HotbarHeaderX = to.X; cfg.HotbarHeaderY = to.Y;
+                        _dragging = true;
+                    }
+                }
+                else if (_dragging) { _dragging = false; cfg.Save(); }
+            }
+            ImGui.End();
+            ImGui.PopStyleVar(2);
+            return Spot();
+        }
+
+        /// <summary>Header tab: the Blitzball violet bevel plate with the KH header-tab silhouette and an italic gold title.</summary>
+        private static void Header(ImDrawListPtr dl, Vector2 at, float s)
+        {
+            var x = at.X; var y = at.Y; var w = HeaderW * s; var hh = HeaderH * s;
             var p0 = new Vector2(x, y); var p1 = new Vector2(x + w, y); var p2 = new Vector2(x + w - 14 * s, y + hh); var p3 = new Vector2(x, y + hh);
             dl.AddQuadFilled(p0 + new Vector2(2, 3), p1 + new Vector2(2, 3), p2 + new Vector2(2, 3), p3 + new Vector2(2, 3), U(new Vector4(0, 0, 0, .4f)));
             dl.AddQuadFilled(p0, p1, p2, p3, U(new Vector4(.30f, .22f, .68f, 1f)));

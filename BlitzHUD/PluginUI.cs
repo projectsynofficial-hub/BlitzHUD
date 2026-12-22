@@ -94,7 +94,7 @@ namespace KingdomHeartsPlugin
             try { _areaMap.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Map window theme draw failed"); }
             try { _miniResize.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Minimap resize failed"); }
             try { Yielding(() => _targetHud?.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Target HUD draw failed"); }
-            try { Yielding(() => _hotbars.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Hotbar styling draw failed"); }
+            try { _hotbars.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Hotbar styling draw failed"); }
             try { Yielding(() => _matchClock.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Match clock draw failed"); }
             try { Yielding(() => _dock.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Command dock / XP draw failed"); }
             try { Yielding(() => { _party.Draw(); _alliance.Draw(); }); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Party list draw failed"); }
@@ -541,11 +541,15 @@ namespace KingdomHeartsPlugin
             ImGui.NewLine();
             ImGui.Separator();
             ImGui.Text("Position");
-            var resourcePos = new Vector2(Configuration.ResourceBarPositionX, Configuration.ResourceBarPositionY);
-            if (ImGui.DragFloat2("Position (X, Y)", ref resourcePos))
+            var resourcePosX = Configuration.ResourceBarPositionX;
+            if (ImGui.InputFloat("X Position##MP", ref resourcePosX, 1, 25))
             {
-                Configuration.ResourceBarPositionX = resourcePos.X;
-                Configuration.ResourceBarPositionY = resourcePos.Y;
+                Configuration.ResourceBarPositionX = resourcePosX;
+            }
+            var resourcePosY = Configuration.ResourceBarPositionY;
+            if (ImGui.InputFloat("Y Position##MP", ref resourcePosY, 1, 25))
+            {
+                Configuration.ResourceBarPositionY = resourcePosY;
             }
 
             ImGui.Separator();
@@ -558,11 +562,15 @@ namespace KingdomHeartsPlugin
             {
                 Configuration.ShowResourceVal = showVal;
             }
-            var resourceTextPos = new Vector2(Configuration.ResourceTextPositionX, Configuration.ResourceTextPositionY);
-            if (ImGui.DragFloat2("Text Position (X, Y)", ref resourceTextPos))
+            var resourceTextPosX = Configuration.ResourceTextPositionX;
+            if (ImGui.InputFloat("Text X Position##MP", ref resourceTextPosX, 1, 25))
             {
-                Configuration.ResourceTextPositionX = resourceTextPos.X;
-                Configuration.ResourceTextPositionY = resourceTextPos.Y;
+                Configuration.ResourceTextPositionX = resourceTextPosX;
+            }
+            var resourceTextPosY = Configuration.ResourceTextPositionY;
+            if (ImGui.InputFloat("Text Y Position##MP", ref resourceTextPosY, 1, 25))
+            {
+                Configuration.ResourceTextPositionY = resourceTextPosY;
             }
 
             var resourceTextSize = Configuration.ResourceTextSize;
@@ -997,6 +1005,13 @@ namespace KingdomHeartsPlugin
             ImGui.Separator();
             var r = Configuration.HotbarRails; if (ImGui.Checkbox("Playbook slabs##HB", ref r)) Configuration.HotbarRails = r;
             ImGui.SameLine(); var hd = Configuration.HotbarHeader; if (ImGui.Checkbox("PLAYBOOK header tab##HB", ref hd)) Configuration.HotbarHeader = hd;
+            if (Configuration.HotbarHeader)
+            {
+                var hl = Configuration.HotbarHeaderLocked; if (ImGui.Checkbox("Lock the PLAYBOOK tab##HB", ref hl)) Configuration.HotbarHeaderLocked = hl;
+                ImGui.SameLine(); if (ImGui.Button("Put it back##HB")) { Configuration.HotbarHeaderX = 0; Configuration.HotbarHeaderY = 0; }
+                var hx = Configuration.HotbarHeaderX; if (ImGui.InputFloat("Tab X offset##HB", ref hx, 1, 25)) Configuration.HotbarHeaderX = hx;
+                var hy = Configuration.HotbarHeaderY; if (ImGui.InputFloat("Tab Y offset##HB", ref hy, 1, 25)) Configuration.HotbarHeaderY = hy;
+            }
             var rs = Configuration.HotbarRailScale; if (ImGui.SliderFloat("Slab size##HB", ref rs, .6f, 1.6f, "%.2f")) Configuration.HotbarRailScale = rs;
             ImGui.Separator();
             var st = Configuration.HotbarStack; if (ImGui.Checkbox("Stack Hotbars 1-4 as one menu##HB", ref st)) Configuration.HotbarStack = st;

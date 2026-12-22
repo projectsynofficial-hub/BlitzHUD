@@ -33,11 +33,37 @@ namespace KingdomHeartsPlugin.Utilities
                 var u = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName(name, 1).Address;
                 if (u == null || !u->IsVisible || u->RootNode == null) continue;
                 var n = u->RootNode; var s = u->Scale;
+                // open but with nothing to see (a tooltip left blank, or faded out): nothing to make room for
+                if (!n->IsVisible() || n->Color.A == 0 || n->Width * s < 24 || n->Height * s < 16) continue;
                 var x1 = n->ScreenX; var y1 = n->ScreenY; var x2 = x1 + n->Width * s; var y2 = y1 + n->Height * s;
                 if (x2 <= x1 || y2 <= y1) continue;
                 _rects.Add(new Vector4(x1 - 4, y1 - 4, x2 + 4, y2 + 4));
             }
             return _rects;
+        }
+
+        /// <summary>
+        /// The screen without the open menus, as rectangles to clip to. For big shapes: fading a long edge fades all of
+        /// it, however little is covered, so those are cut out exactly where the menu is instead.
+        /// </summary>
+        public static List<(Vector2 Min, Vector2 Max)> ClearRegions(Vector2 min, Vector2 max)
+        {
+            var parts = new List<(Vector2 Min, Vector2 Max)> { (min, max) };
+            foreach (var m in MenuRects())
+            {
+                var next = new List<(Vector2 Min, Vector2 Max)>();
+                foreach (var (a, b) in parts)
+                {
+                    var (x1, y1, x2, y2) = (System.MathF.Max(a.X, m.X), System.MathF.Max(a.Y, m.Y), System.MathF.Min(b.X, m.Z), System.MathF.Min(b.Y, m.W));
+                    if (x2 <= x1 || y2 <= y1) { next.Add((a, b)); continue; }   // this menu isn't over it
+                    if (y1 > a.Y) next.Add((a, new Vector2(b.X, y1)));
+                    if (y2 < b.Y) next.Add((new Vector2(a.X, y2), b));
+                    if (x1 > a.X) next.Add((new Vector2(a.X, y1), new Vector2(x1, y2)));
+                    if (x2 < b.X) next.Add((new Vector2(x2, y1), new Vector2(b.X, y2)));
+                }
+                parts = next;
+            }
+            return parts;
         }
 
         private static bool Hits(List<Vector4> rects, Vector2 min, Vector2 max)

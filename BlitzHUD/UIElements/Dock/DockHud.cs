@@ -56,59 +56,76 @@ namespace KingdomHeartsPlugin.UIElements.Dock
 
         private readonly Dictionary<nint, long> _lastDrawn = new();
         private float _menuTop;                      // just under the nodes and their codes: where a dock menu's top goes
+        private int _held;                           // draws skipped since the menu opened or was last moved
+
+        private bool MouseOnDock()
+        {
+            if (!Cfg.DockEnabled || _dockMax.X <= _dockMin.X) return false;
+            var mouse = ImGui.GetIO().MousePos;
+            return mouse.X >= _dockMin.X && mouse.X <= _dockMax.X && mouse.Y >= _dockMin.Y - 10 && mouse.Y <= MathF.Max(_dockMax.Y, _menuTop) + 10;
+        }
+
+        private void Opened(AtkUnitBase* u) { _popup = (nint)u; _popupAt = Environment.TickCount64; _held = 0; }
+
+        /// <summary>Whether a menu whose top is at this height sits over the nodes.</summary>
+        private bool OverDock(AtkUnitBase* u, float top)
+        {
+            float left = u->X, right = left + u->RootNode->Width * u->Scale;
+            return right > _dockMin.X && left < _dockMax.X && top > _dockMin.Y - 60 && top < MathF.Round(_menuTop);
+        }
 
         /// <summary>
-        /// Right before a menu draws: if it has just appeared while the mouse is on the dock, and it's sitting over
-        /// the dock, it's put straight under the nodes. Doing it here, before its first frame is drawn, means it
-        /// never shows up in the wrong place first.
+        /// Puts a menu that's over the nodes straight under them. Goes by the window's own position: it changes the
+        /// moment it's set, while the position its pieces are drawn at only catches up on the next update.
+        /// </summary>
+        private void Place(AtkUnitBase* u)
+        {
+            if (!OverDock(u, u->Y)) return;
+            u->SetPosition(u->X, (short)MathF.Round(_menuTop));
+            _held = 0;
+        }
+
+        /// <summary>
+        /// Right before a menu draws. Moving it here is too late for the frame about to be drawn (its pieces were laid
+        /// out already, in the old spot), which is the jump you'd see on opening. So that draw is skipped, and the
+        /// menu's first frame on screen is one in the right place.
         /// </summary>
         private void OnMenuPreDraw(AddonEvent type, AddonArgs args)
         {
             var u = (AtkUnitBase*)args.Addon.Address;
-            if (u == null || u->RootNode == null || !Cfg.DockEnabled || _dockMax.X <= _dockMin.X) return;
+            if (u == null || u->RootNode == null) return;
             var now = Environment.TickCount64;
             var fresh = !_lastDrawn.TryGetValue((nint)u, out var last) || now - last > 250;   // not drawn a moment ago: it just opened
             _lastDrawn[(nint)u] = now;
-            if (fresh)
-            {
-                var mouse = ImGui.GetIO().MousePos;
-                var onDock = mouse.X >= _dockMin.X && mouse.X <= _dockMax.X && mouse.Y >= _dockMin.Y - 10 && mouse.Y <= _menuTop + 10;
-                if (!onDock) return;
-                _popup = (nint)u; _popupAt = now;
-            }
+            if (fresh && MouseOnDock()) Opened(u);
             if (_popup != (nint)u || now - _popupAt > 600) return;
-            float top = u->Y, left = u->X, right = left + u->RootNode->Width * u->Scale;
-            var overDock = right > _dockMin.X && left < _dockMax.X && top > _dockMin.Y - 60 && top < _menuTop;
-            if (overDock) u->SetPosition(u->X, (short)MathF.Round(_menuTop));
+            Place(u);
+            // still laid out over the nodes: wait for it (never more than a few frames, so a menu can't go missing)
+            if (_held < 4 && OverDock(u, u->RootNode->ScreenY)) { _held++; args.PreventOriginal(); }
         }
 
-        /// <summary>A known menu that just became visible while the mouse is on the dock gets nudged below it.</summary>
+        /// <summary>A known menu that just became visible while the mouse is on the dock gets kept below it.</summary>
         private void WatchMenus()
         {
-            var mouse = ImGui.GetIO().MousePos;
-            var onDock = mouse.X >= _dockMin.X && mouse.X <= _dockMax.X && mouse.Y >= _dockMin.Y - 10 && mouse.Y <= _dockMax.Y + 10;
             foreach (var name in MenuAddons)
             {
                 var u = Addon(name);
                 var vis = u != null && u->IsVisible;
                 _wasVisible.TryGetValue(name, out var was);
-                if (vis && !was && onDock) { _popup = (nint)u; _popupAt = Environment.TickCount64; }
+                if (vis && !was && _popup != (nint)u && MouseOnDock()) Opened(u);
                 _wasVisible[name] = vis;
             }
         }
 
+        /// <summary>As the game fills a menu in (also when going from one button's menu to the next): placed before it's laid out.</summary>
         private void OnAddonSetup(AddonEvent type, AddonArgs args)
         {
             // only ever touch real pop-up menus: never full-screen layers like NamePlate (that moved everyone's names down)
-            if (Array.IndexOf(MenuAddons, args.AddonName) < 0) return;
-            if (!Cfg.DockEnabled || _dockMax.X <= _dockMin.X) return;
-            var mouse = ImGui.GetIO().MousePos;
-            if (mouse.X < _dockMin.X || mouse.X > _dockMax.X || mouse.Y < _dockMin.Y || mouse.Y > _dockMax.Y) return;
+            if (Array.IndexOf(MenuAddons, args.AddonName) < 0 || !MouseOnDock()) return;
             var u = (AtkUnitBase*)args.Addon.Address;
             if (u == null || u->RootNode == null) return;
-            var y = u->RootNode->ScreenY;
-            if (y < _dockMin.Y - 400 || y > _dockMax.Y + 400) return;   // only menus that open near the dock
-            if (_popup != args.Addon.Address) { _popup = args.Addon.Address; _popupAt = Environment.TickCount64; }
+            if (_popup != (nint)u || type != AddonEvent.PostRequestedUpdate) Opened(u);
+            Place(u);
         }
 
         /// <summary>For a short while after a dock menu opens, keep it below the dock (the game may position it after setup).</summary>
@@ -118,13 +135,7 @@ namespace KingdomHeartsPlugin.UIElements.Dock
             if (Environment.TickCount64 - _popupAt > 600) { _popup = 0; return; }
             var u = (AtkUnitBase*)_popup;
             if (u == null || !u->IsVisible || u->RootNode == null) return;
-            // use the window's own position (it changes the moment we move it; the node's screen position only
-            // catches up a frame later, which made it get pushed down twice), and only move a menu that's
-            // actually covering the dock, straight to just below it
-            var want = MathF.Round(_menuTop);
-            float top = u->Y, left = u->X, right = left + u->RootNode->Width * u->Scale;
-            var overDock = right > _dockMin.X && left < _dockMax.X && top < _menuTop && top > _dockMin.Y - 60;
-            if (overDock) u->SetPosition(u->X, (short)want);
+            Place(u);
         }
 
         /// <summary>Puts the game's name-plate layer back at the top-left if an earlier version nudged it.</summary>
