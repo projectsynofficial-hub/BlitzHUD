@@ -1,4 +1,11 @@
 # Blitz HUD (FFXIV UI Overhaul)
+**NEW**: Multiple Map Options! Including a full recreation of the FFX Minimap! 
+
+<img width="208" height="215" alt="image" src="https://github.com/user-attachments/assets/550b74ad-982c-47dc-8b04-6258a601f89f" />
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/f2119883-327a-4e5b-a486-1e720379d4e4" />
+
+
+[![Latest release](https://img.shields.io/github/v/release/projectsynofficial-hub/BlitzHUD?label=latest)](https://github.com/projectsynofficial-hub/BlitzHUD/releases/latest)
 
 [![Latest release](https://img.shields.io/github/v/release/projectsynofficial-hub/BlitzHUD?label=latest)](https://github.com/projectsynofficial-hub/BlitzHUD/releases/latest)
 
