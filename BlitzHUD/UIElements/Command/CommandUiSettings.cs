@@ -27,6 +27,7 @@ namespace KingdomHeartsPlugin.UIElements.Command
         public bool ShowLockOn = true, ShowSoftTarget = true, AnimateLockOn = true;
         public bool ReticleScope = true, ReticleRange = true;
         public float LockSize = 24, LockHeight = 1.15f, LockBossHeight = .35f;
+        public bool CentreOnBody = true;
         public bool ScaleReticleWithDistance = true;
         public float LockMaxScale = 1.7f, LockReferenceHeight = 100f;
 

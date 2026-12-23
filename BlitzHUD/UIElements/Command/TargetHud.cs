@@ -215,7 +215,8 @@ namespace KingdomHeartsPlugin.UIElements.Command
             var height = Math.Clamp(cfg.LockHeight + Math.Max(0, t.HitboxRadius - 1) * cfg.LockBossHeight, 0, 25);
             var world = t.Position + new Vector3(0, height, 0);
             var gui = KingdomHeartsPlugin.Gui;
-            if (!gui.WorldToScreen(world, out var center) || !float.IsFinite(center.X) || !float.IsFinite(center.Y)) return;
+            var middle = cfg.CentreOnBody && TargetCentre.Find(t, out var body) ? body : world;
+            if (!gui.WorldToScreen(middle, out var center) || !float.IsFinite(center.X) || !float.IsFinite(center.Y)) return;
             if (center.X < 0 || center.Y < 0 || center.X > _screen.X || center.Y > _screen.Y) return;
 
             // size follows the target's projected body height (responds to distance and camera zoom)
@@ -568,8 +569,12 @@ namespace KingdomHeartsPlugin.UIElements.Command
                 ImGui.SliderFloat("Largest close-up size##CMD", ref cfg.LockMaxScale, 1f, 2.5f, "%.2fx");
                 ImGui.SliderFloat("Reference target height (px)##CMD", ref cfg.LockReferenceHeight, 50f, 250f, "%.0f");
             }
-            ImGui.SliderFloat("Reticle height (yalms)##CMD", ref cfg.LockHeight, 0, 10, "%.2f");
-            ImGui.SliderFloat("Extra height on large targets##CMD", ref cfg.LockBossHeight, 0, 2, "%.2f");
+            ImGui.Checkbox("Centre on the target's body##CMD", ref cfg.CentreOnBody);
+            if (!cfg.CentreOnBody)
+            {
+                ImGui.SliderFloat("Reticle height (yalms)##CMD", ref cfg.LockHeight, 0, 10, "%.2f");
+                ImGui.SliderFloat("Extra height on large targets##CMD", ref cfg.LockBossHeight, 0, 2, "%.2f");
+            }
 
             ImGui.Separator();
             ImGui.Checkbox("Target sounds##CMD", ref cfg.PlayTargetSounds);
