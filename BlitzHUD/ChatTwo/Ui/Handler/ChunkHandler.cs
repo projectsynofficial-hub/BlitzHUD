@@ -134,6 +134,8 @@ public class ChunkHandler
                 content = PlayerUtil.HidePlayerInString(content, Plugin.PlayerState.CharacterName, Plugin.PlayerState.HomeWorld.RowId);
         }
 
+        content = global::KingdomHeartsPlugin.Utilities.Disguise.Of(content);
+
         if (wrap)
         {
             ImGuiUtil.WrapText(content, chunk, handler, Plugin.DefaultText, lineWidth);

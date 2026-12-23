@@ -65,6 +65,7 @@ namespace KingdomHeartsPlugin
         public void Dispose()
         {
             try { Configuration.Save(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Couldn't save the settings"); }
+            Utilities.BattleSignal.Dispose();
             HealthFrame?.Dispose();
             _bubbles.Dispose();
             _tracker.Dispose();
@@ -102,6 +103,15 @@ namespace KingdomHeartsPlugin
             // it actually makes sense.
             // There are other ways to do this, but it is generally best to keep the number of
             // draw delegates as low as possible.
+
+            // a Commsphere battle has the screen: only the chat (with its frame) and chat bubbles stay
+            if (Utilities.BattleSignal.On)
+            {
+                try { _bubbles.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Sphere Bubbles draw failed"); }
+                if (!Utilities.BattleSignal.Results) _chatFrame.Draw();
+                DrawSettingsWindow();
+                return;
+            }
 
             try { _areaMap.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Map window theme draw failed"); }
             try { _miniResize.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Minimap resize failed"); }

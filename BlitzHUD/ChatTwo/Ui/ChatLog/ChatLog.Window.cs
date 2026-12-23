@@ -296,7 +296,7 @@ public partial class ChatLog : Window, IChatWindow
     public override bool DrawConditions()
     {
         InputHandler.FrameTime = Environment.TickCount64;
-        if (IsHidden)
+        if (IsHidden || global::KingdomHeartsPlugin.Utilities.BattleSignal.Results)
             return false;
 
         if (!Plugin.Config.HideWhenInactive || (!Plugin.Config.InactivityHideActiveDuringBattle && Plugin.InBattle) ||  InputHandler.Activate)
@@ -314,8 +314,42 @@ public partial class ChatLog : Window, IChatWindow
         return  InputHandler.FrameTime - lastActivityTime <= 1000 * Plugin.Config.InactivityHideTimeout;
     }
 
+    // Blitz: during a Commsphere battle the chat sits between the commands and the party's HP, then goes back where it was
+    private bool BattleSpot;
+    private bool BattleSized;
+    private Vector2 BeforePos, BeforeSize;
+
+    private void MoveForBattle()
+    {
+        var on = global::KingdomHeartsPlugin.Utilities.BattleSignal.On;
+        if (on != BattleSpot && LastWindowSize.X > 1)
+        {
+            BattleSpot = on;
+            if (on)
+            {
+                (BeforePos, BeforeSize) = (LastWindowPos, LastWindowSize);
+                var (pos, size) = global::KingdomHeartsPlugin.Utilities.BattleSignal.ChatSpot(LastWindowSize);
+                Position = pos;
+                Size = size / ImGuiHelpers.GlobalScale;
+            }
+            else
+            {
+                Position = BeforePos;
+                Size = BeforeSize / ImGuiHelpers.GlobalScale;
+            }
+            SizeCondition = ImGuiCond.Always;
+            BattleSized = true;
+        }
+        else if (BattleSized)
+        {
+            SizeCondition = ImGuiCond.FirstUseEver;    // moved once; after that you can drag it as usual
+            BattleSized = false;
+        }
+    }
+
     public override void PreDraw()
     {
+        MoveForBattle();
         if (Plugin.Config.KeepInputFocus &&  InputHandler.Activate)
             ImGui.SetWindowFocus(WindowName);
 

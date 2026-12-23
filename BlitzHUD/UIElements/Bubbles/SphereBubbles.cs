@@ -117,7 +117,7 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
                     28 => $"{speaker.Name.TextValue} {body}",   // custom emote: "Name does a thing."
                     _ => body,
                 };
-                text = Clean(text);
+                text = Utilities.Disguise.Of(Clean(text));
                 if (text.Length == 0) return;
                 var roll = kind == Kind.Emote ? null : Dice.Parse(text);
 
@@ -125,7 +125,7 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
                 {
                     Kind = kind,
                     Tag = cfg.BubbleTags ? tag : "",
-                    Name = kind == Kind.Emote || !cfg.BubbleNames ? "" : speaker.Name.TextValue,
+                    Name = kind == Kind.Emote || !cfg.BubbleNames ? "" : Utilities.Disguise.Of(speaker.Name.TextValue),
                     Segs = kind == Kind.Emote ? EmoteSegments(text) : (cfg.BubbleAsteriskItalic ? AsteriskSegments(text) : new List<Seg> { new() { Text = text } }),
                     Born = Environment.TickCount64,
                     Life = roll != null ? cfg.BubbleSeconds + 4f : Math.Clamp(cfg.BubbleSeconds + text.Length * 0.05f, cfg.BubbleSeconds, cfg.BubbleSeconds + 8f),

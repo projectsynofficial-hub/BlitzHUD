@@ -328,6 +328,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
         /// <summary>First name only (Blitzball rosters use one name), unless turned off in settings.</summary>
         private static string Shown(string full, Settings cfg)
         {
+            if (Utilities.Disguise.Of(full) is var other && other != full) return other;
             if (!cfg.PartyFirstNameOnly) return full;
             var i = full.IndexOf(' ');
             return i > 0 ? full[..i] : full;

@@ -290,7 +290,7 @@ namespace KingdomHeartsPlugin.UIElements.Command
         /// their names, and so does everyone in the Wolves' Den.</summary>
         private static string ShownName(ICharacter t)
         {
-            if (t is not Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter || !KingdomHeartsPlugin.Cs.IsPvPExcludingDen || Friendly(t)) return t.Name.ToString();
+            if (t is not Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter || !KingdomHeartsPlugin.Cs.IsPvPExcludingDen || Friendly(t)) return Utilities.Disguise.Of(t.Name.ToString());
             var job = t.ClassJob.ValueNullable?.Name.ExtractText() ?? "";
             return job == "" ? "Player" : System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(job);
         }
@@ -316,7 +316,33 @@ namespace KingdomHeartsPlugin.UIElements.Command
             var bottom = DrawGauge(dl, ShownName(t), t.Level, cur, max, hp, _trail, n, hostile);
             // the game's own target bar may be turned off, so the gauge carries the cast bar itself
             if (Cfg.ShowTargetCast && t is IBattleChara caster) bottom = DrawCast(dl, caster, bottom);
+            RightClick(t, bottom);
             if (Cfg.ShowTargetStatuses && t is IBattleChara bc) DrawStatuses(dl, bc, bottom);
+        }
+
+        /// <summary>
+        /// Right-clicking the gauge opens the game's own menu for the target (Reset Striking Dummy Enmity, Focus Target,
+        /// markers), as its target bar does. The gauge itself is only drawn, so this lays an unseen button over it.
+        /// </summary>
+        private static unsafe void RightClick(IGameObject t, float bottom)
+        {
+            // out of the way while a menu is open, or it would take the clicks meant for the menu
+            var menu = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName("ContextMenu", 1).Address;
+            if (menu != null && menu->IsVisible) return;
+            var s = Math.Clamp(Cfg.TargetScale, .5f, 2f);
+            ImGui.SetNextWindowPos(new Vector2(Cfg.TargetX, Cfg.TargetY));
+            ImGui.SetNextWindowSize(new Vector2(Math.Clamp(Cfg.TargetWidth, 140, 600) * s, Math.Max(20, bottom - Cfg.TargetY)));
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
+            if (ImGui.Begin("##blitztargetclick", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings |
+                ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoBringToFrontOnFocus)
+                && ImGui.IsWindowHovered() && ImGui.IsMouseReleased(ImGuiMouseButton.Right) && t.IsValid() && t.Address != 0)
+            {
+                var hud = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentHUD.Instance();
+                if (hud != null) hud->OpenContextMenuFromTarget((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)t.Address);
+            }
+            ImGui.End();
+            ImGui.PopStyleVar(2);
         }
 
         /// <summary>The target's cast bar under its HP gauge: what it's casting, time left, and a flashing
