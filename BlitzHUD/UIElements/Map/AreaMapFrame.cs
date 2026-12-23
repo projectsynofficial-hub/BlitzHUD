@@ -34,6 +34,10 @@ namespace KingdomHeartsPlugin.UIElements.Map
             KingdomHeartsPlugin.Fw.RunOnFrameworkThread(() => PrepareZone(KingdomHeartsPlugin.Cs.TerritoryType));
         }
 
+        /// <summary>The look the map pictures are made in. The minimap and the big map share them.</summary>
+        private static int Look => Math.Clamp(Cfg.MinimapStyle, 0, 3);
+        private int _look = -1;
+
         /// <summary>
         /// On entering a zone (during the loading screen), redraw all its maps straight away, so the blue
         /// versions are swapped in before the game loads them: no parchment or half-tinted map on arrival.
@@ -41,20 +45,26 @@ namespace KingdomHeartsPlugin.UIElements.Map
         private void PrepareZone(uint territory)
         {
             if (territory == 0) return;
-            var style = Cfg.MinimapStyle != 0 ? Cfg.MinimapStyle : (Cfg.MapWindowTheme && Cfg.MapRecolor ? 2 : 0);
+            var style = Look;
             if (style == 0) return;
             try
             {
+                var all = new List<string>();
                 foreach (var m in KingdomHeartsPlugin.Dm.GetExcelSheet<Lumina.Excel.Sheets.Map>())
                 {
-                    if (m.TerritoryType.RowId != territory) continue;
                     var id = m.Id.ToString();
                     if (string.IsNullOrEmpty(id) || !id.Contains('/')) continue;
-                    _mapArt.Want($"ui/map/{id}/{id.Replace("/", "")}_m.tex", style);
+                    var path = $"ui/map/{id}/{id.Replace("/", "")}_m.tex";
+                    if (m.TerritoryType.RowId == territory) _mapArt.Want(path, style);
+                    if (Outdoors.IsMatch(id) && !all.Contains(path)) all.Add(path);
                 }
+                // and everywhere else you can look at from here: towns, fields, housing, and the region and world maps
+                _mapArt.Prepare(all, style);
             }
             catch (Exception e) { KingdomHeartsPlugin.Pl.Debug("Map prepare: " + e.Message); }
         }
+
+        private static readonly System.Text.RegularExpressions.Regex Outdoors = new(@"^(?:[a-z]\d[tfh]\d|region|world)/\d\d$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
         private bool _miniTinted;
 
@@ -70,25 +80,155 @@ namespace KingdomHeartsPlugin.UIElements.Map
         public string MapColourStatus => _mapArt.Status;
 
         /// <summary>
-        /// A map picture node: ask for its file to be redrawn in the chosen blue; tint it meanwhile, and stop tinting
-        /// once the redrawn picture is swapped in (it's already blue, a tint on top would be wrong).
+        /// A map picture: ask for its file in the chosen look, colour it to match whichever one is showing, and when
+        /// that's not the one it should be, have the game load it again (so a change of look shows right away).
         /// </summary>
-        private unsafe void MapPicture(AtkResNode* n, int style, byte mr, byte mg, byte mb, short ar, short ag, short ab)
+        private void MapPicture(AtkResNode* n, int style)
         {
-            if (style == 0) { Set(n, false, 100, 100, 100, 0, 0, 0); return; }
-            // the game keeps a map picture loaded until you change zones, so the redrawn one only shows after that.
-            // The node says which file it's really drawing: ours (from the MapColour folder) means no tint needed.
-            var showingOurs = false;
+            var showing = 0;
             foreach (var src in MinimapPointerArt.SourcesOf(n))
             {
-                if (MinimapPointerArt.IsOurs(src)) { showingOurs = true; continue; }
-                if (src.File.StartsWith("ui/map/")) _mapArt.Want(src.File, style);
+                if (!src.File.StartsWith("ui/map/")) continue;
+                if (MapRecolorArt.Traced(src.Disk)) { _traced = true; _picture = (nint)n; }
+                if (MinimapPointerArt.IsOurs(src)) showing = MapRecolorArt.StyleOf(src.Disk);
+                if (style != 0) _mapArt.Want(src.File, style);
+                var want = _mapArt.Wanted(src.File);
+                if (want != null && !Same(want, showing == 0 ? "" : src.Disk)) Reload(src.File, want);
             }
-            // the look you picked is the redrawn picture WITH the tint on top. On the game's own (parchment) picture
-            // the tint looks wrong, so it only goes on once the redrawn picture is the one showing
-            if (showingOurs) Set(n, true, mr, mg, mb, ar, ag, ab);
-            else Set(n, false, 100, 100, 100, 0, 0, 0);
+            // Blue Blitz and bright blue are a redrawn picture WITH a tint on top. The Final Fantasy X one has its real colours, and the
+            // tint looks wrong on the game's own parchment
+            MiniColour(n, showing);
         }
+
+        private nint _picture;
+        private bool _traced;   // the map just looked at is a traced Final Fantasy X one, so it gets the grid
+        private readonly MapGrid _miniGrid = new(), _bigGrid = new();
+        private uint _sizeOf; private float _sizeFactor = 100f;
+
+        private float SizeFactor()
+        {
+            var id = KingdomHeartsPlugin.Cs.MapId;
+            if (id == _sizeOf) return _sizeFactor;
+            _sizeOf = id; _sizeFactor = 100f;
+            try { foreach (var m in KingdomHeartsPlugin.Dm.GetExcelSheet<Lumina.Excel.Sheets.Map>()) if (m.RowId == id) { if (m.SizeFactor > 0) _sizeFactor = m.SizeFactor; break; } } catch { /* 100 it is */ }
+            return _sizeFactor;
+        }
+
+        // ---------- the minimap's own compass and frame ----------
+
+        private readonly Dictionary<nint, byte> _dressing = new();   // the parts that are off, and how bright they were
+
+        /// <summary>
+        /// The parts of the minimap sheet that make up the compass and the frame, off or back on. The letters are the
+        /// compass; there are two frames, one inside the other, and the inner one has the compass circle in it.
+        /// </summary>
+        private void Dressing(AtkUnitBase* a, bool compass, bool frame)
+        {
+            var nav = (FFXIVClientStructs.FFXIV.Client.UI.AddonNaviMap*)a;
+            // the gear goes with the compass, + and - with the frame (the scroll wheel still zooms)
+            Button((AtkComponentBase*)nav->LockNorthCheckbox, compass);
+            Button((AtkComponentBase*)nav->ZoomInButton, frame);
+            Button((AtkComponentBase*)nav->ZoomOutButton, frame);
+            if (compass && frame && _dressing.Count == 0) return;
+            var seen = new HashSet<nint>();
+            var m = &a->UldManager;
+            for (var i = 0; i < m->NodeListCount; i++) Dressing(m->NodeList[i], compass, frame, seen, 0);
+            if (_dressing.Count > seen.Count) foreach (var k in new List<nint>(_dressing.Keys)) if (!seen.Contains(k)) _dressing.Remove(k);   // the minimap was rebuilt
+        }
+
+        private readonly HashSet<nint> _buttonsOff = new();
+
+        private void Button(AtkComponentBase* b, bool on)
+        {
+            if (b == null || b->OwnerNode == null) return;
+            var n = (AtkResNode*)b->OwnerNode;
+            if (!on)
+            {
+                if (n->IsVisible()) _buttonsOff.Add((nint)n);
+                n->NodeFlags &= ~NodeFlags.Visible;
+            }
+            else if (_buttonsOff.Remove((nint)n)) n->NodeFlags |= NodeFlags.Visible;
+        }
+
+        private void Dressing(AtkResNode* n, bool compass, bool frame, HashSet<nint> seen, int depth)
+        {
+            if (n == null || depth > 4) return;
+            if (n->Type == NodeType.Image)
+            {
+                var hide = DressingOf((AtkImageNode*)n) switch { 1 => !compass, 2 => !frame, 3 => !compass || !frame, _ => false };
+                if (hide)
+                {
+                    if (n->Color.A != 0) _dressing[(nint)n] = n->Color.A;
+                    n->Color.A = 0; n->Alpha_2 = 0; seen.Add((nint)n);
+                }
+                else if (_dressing.Remove((nint)n, out var was)) { n->Color.A = was; n->Alpha_2 = was; }
+                return;
+            }
+            if ((ushort)n->Type < 1000 || ((AtkComponentNode*)n)->Component == null) return;
+            var cm = &((AtkComponentNode*)n)->Component->UldManager;
+            for (var j = 0; j < cm->NodeListCount; j++) Dressing(cm->NodeList[j], compass, frame, seen, depth + 1);
+        }
+
+        /// <summary>1 a compass letter, 2 the frame, 3 the inner frame with the circle, 0 anything else.</summary>
+        private static int DressingOf(AtkImageNode* img)
+        {
+            if (img->PartsList == null || img->PartId >= img->PartsList->PartCount) return 0;
+            var p = img->PartsList->Parts[img->PartId];
+            if (p.UldAsset == null) return 0;
+            var file = MinimapPointerArt.FileOf(p.UldAsset);
+            if (!file.Contains("navimap") || file.Contains("mask")) return 0;
+            var x = p.U + p.Width / 2; var y = p.V + p.Height / 2;
+            if (p.Width >= 140 && p.Height >= 140) return x < 176 ? 3 : 2;
+            return y >= 176 && x is >= 182 and <= 284 && p.Width <= 40 ? 1 : 0;   // N W E S along the bottom of the sheet
+        }
+
+        private static bool Same(string a, string b) =>
+            a == "" || b == "" ? a == b : string.Equals(Tail(a), Tail(b), StringComparison.OrdinalIgnoreCase);
+
+        private static string Tail(string path) { var p = path.Replace('\\', '/'); var i = p.LastIndexOf("/MapColour/", StringComparison.OrdinalIgnoreCase); return i < 0 ? p : p[i..]; }
+
+        private readonly Dictionary<string, (string Want, long At, int Tries)> _reloads = new();
+
+        /// <summary>
+        /// Has the game load a map picture again. It keeps one copy for as long as anything shows it, so every node
+        /// with it (minimap and big map) lets go first, then each asks for it anew and gets whatever is in place now.
+        /// Tried a few times at most: Penumbra can need a moment to take over.
+        /// </summary>
+        private void Reload(string path, string want)
+        {
+            var now = Environment.TickCount64;
+            var r = _reloads.GetValueOrDefault(path);
+            if (r.Want != want) r = (want, now - 850, 0);
+            if (r.Tries >= 6 || now - r.At < 900) { _reloads[path] = r; return; }
+            _reloads[path] = (want, now, r.Tries + 1);
+            var assets = new List<nint>();
+            foreach (var name in new[] { "_NaviMap", "AreaMap" })
+            {
+                var a = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName(name, 1).Address;
+                if (a == null) continue;
+                var m = &a->UldManager;
+                for (var i = 0; i < m->NodeListCount; i++) Showing(m->NodeList[i], path, assets, 0);
+            }
+            foreach (var x in assets) ((AtkUldAsset*)x)->AtkTexture.ReleaseTexture();
+            foreach (var x in assets) ((AtkUldAsset*)x)->AtkTexture.LoadTexture(path, 1);
+        }
+
+        private static void Showing(AtkResNode* n, string path, List<nint> assets, int depth)
+        {
+            if (n == null || depth > 5) return;
+            if (n->Type == NodeType.Image)
+            {
+                var img = (AtkImageNode*)n;
+                if (img->PartsList == null || img->PartId >= img->PartsList->PartCount) return;
+                var asset = img->PartsList->Parts[img->PartId].UldAsset;
+                if (asset != null && !assets.Contains((nint)asset) && MinimapPointerArt.FileOf(asset) == path) assets.Add((nint)asset);
+                return;
+            }
+            if ((ushort)n->Type < 1000 || ((AtkComponentNode*)n)->Component == null) return;
+            var cm = &((AtkComponentNode*)n)->Component->UldManager;
+            for (var j = 0; j < cm->NodeListCount; j++) Showing(cm->NodeList[j], path, assets, depth + 1);
+        }
+
         public string PointerStatus => _pointerArt.Status;
         private long _pinAt;
 
@@ -101,36 +241,66 @@ namespace KingdomHeartsPlugin.UIElements.Map
             var a = (AtkUnitBase*)args.Addon.Address;
             _pinValid = false;
             if (a == null) return;
-            var style = Cfg.MinimapStyle;   // 0 the game's parchment, 1 bright blue, 2 FFX slate blue
+            var style = Cfg.MinimapStyle;   // 0 the game's parchment, 1 bright blue, 2 Blue Blitz, 3 Final Fantasy X
+            if (Look != _look)
+            {
+                // the look was just changed: start on this zone's maps, then the rest
+                _look = Look; _reloads.Clear();
+                if (_look == 0) _mapArt.Clear();
+                PrepareZone(KingdomHeartsPlugin.Cs.TerritoryType);
+            }
             var nav = (FFXIVClientStructs.FFXIV.Client.UI.AddonNaviMap*)a;
             var img = (AtkResNode*)nav->MapImage;
-            if (style != 0 || _miniTinted)
+            Light(((FFXIVClientStructs.FFXIV.Client.UI.Atk2DMap*)&nav->NaviMap)->PlayerCone, Cfg.MapLight);
+            _traced = false;
             {
                 if (img != null)
                 {
-                    if (style == 2) MapPicture(img, 2, 121, 132, 156, -122, -90, -55);
-                    else if (style == 1) MapPicture(img, 1, 105, 137, 181, -117, -111, -55);
-                    else MiniColour(img, 0);
+                    MapPicture(img, style);
                 }
                 else { var m = &a->UldManager; for (var i = 0; i < m->NodeListCount; i++) Mini(m->NodeList[i], style, 0); }
             }
             _miniTinted = style != 0;
+            var traced = _traced;
+            Dressing(a, Cfg.MinimapCompass, Cfg.MinimapFrame);
             // FATE circles on the minimap: red, like the big map
             { var mm = &a->UldManager; for (var i = 0; i < mm->NodeListCount; i++) MiniCircles(mm->NodeList[i], style != 0, img, 0); }
-            if (style == 0 && !(Cfg.MapWindowTheme && Cfg.MapRecolor)) _mapArt.Clear();
+            _miniCircles.Update(a, style != 0);
 
             var map = (FFXIVClientStructs.FFXIV.Client.UI.Atk2DMap*)&nav->NaviMap;
             var pin = (AtkResNode*)map->PlayerPin;
-            var ffx = style == 2 && Cfg.MinimapFfxPointer;
+            var ffx = style >= 2 && Cfg.MinimapFfxPointer;
             // best: swap the arrow's own picture for FFX's pointer (the game still places and turns it)
             var found = ffx && pin != null ? MinimapPointerArt.SourcesOf(pin) : new List<MinimapPointerArt.Source>();
             // (nothing to read for a moment, as in a loading screen: leave the swap alone rather than take it off and put it back)
             if (!ffx || found.Count > 0) _pointerArt.Update(found, Cfg.ArtMinimap);
+            _miniLooks.Squares = style == 3;
+            _miniLooks.Ringed = style == 3;   // the way to your active quest as Final Fantasy X shows it: a red pointer in the ring
+            _miniLooks.PerStep = style == 3 ? _miniGrid.PerStep : 0f;
             _miniLooks.Update(a, nav, style != 0, ffx);
+            // how much of the picture shows: to the frame's inside edge, or to the picture's own edge without one
+            if (style == 3 && traced) _miniGrid.Mini(nav, _miniLooks.MapTurn(nav), !Cfg.ArtMinimap, !Cfg.MinimapFrame ? 0.886f : Cfg.MinimapCompass ? 0.807f : 0.84f, SizeFactor(), _miniLooks.Covers);
+            else _miniGrid.Off();
             _partyArt.Update(ffx, _miniLooks.SawPlainDot || _bigLooks.SawPlainDot);
             // nothing else is touched: until the swap is in, the game's own arrow shows as it always did
             _pinValid = false;
             if (_pinHidden != 0) { if (pin != null && (nint)pin == _pinHidden) TintPin(pin, false); _pinHidden = 0; }
+        }
+
+        private readonly Dictionary<nint, byte> _light = new();   // the lights that are off, and how bright they were
+
+        /// <summary>The light that shows which way your camera faces.</summary>
+        private void Light(AtkImageNode* cone, bool on)
+        {
+            if (cone == null) return;
+            var n = (AtkResNode*)cone;
+            if (on)
+            {
+                if (_light.Remove((nint)n, out var was)) { n->Color.A = was; n->Alpha_2 = was; }
+                return;
+            }
+            if (n->Color.A != 0) _light[(nint)n] = n->Color.A;
+            n->Color.A = 0; n->Alpha_2 = 0;
         }
 
         /// <summary>The arrow's pictures in FFX yellow (or back to normal).</summary>
@@ -185,8 +355,12 @@ namespace KingdomHeartsPlugin.UIElements.Map
             _pointerArt.Dispose();
             _partyArt.Remove();
             _mapArt.Dispose();
+            _miniLooks.Squares = _bigLooks.Squares = _miniLooks.Ringed = false;
             var mini = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName("_NaviMap", 1).Address;
             if (mini != null) { var mm = &mini->UldManager; for (var i = 0; i < mm->NodeListCount; i++) MiniCircles(mm->NodeList[i], false, null, 0); }
+            if (mini != null) _miniCircles.Update(mini, false);
+            if (mini != null) Dressing(mini, true, true);
+            if (mini != null) Light(((FFXIVClientStructs.FFXIV.Client.UI.Atk2DMap*)&((FFXIVClientStructs.FFXIV.Client.UI.AddonNaviMap*)mini)->NaviMap)->PlayerCone, true);
             if (mini != null) _miniLooks.Update(mini, (FFXIVClientStructs.FFXIV.Client.UI.AddonNaviMap*)mini, false, false);
             if (mini != null && _miniTinted)
             {
@@ -201,7 +375,8 @@ namespace KingdomHeartsPlugin.UIElements.Map
             }
             var a = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName("AreaMap", 1).Address;
             if (a != null) _bigLooks.Update(a, null, false, false);
-            if (a != null && _tinted) Apply(a, false);
+            if (a != null) Light(((FFXIVClientStructs.FFXIV.Client.UI.Atk2DMap*)&((FFXIVClientStructs.FFXIV.Client.UI.AddonAreaMap*)a)->AreaMap)->PlayerCone, true);
+            if (a != null && _tinted) Apply(a, false, false);
         }
 
         private static Settings Cfg => KingdomHeartsPlugin.Ui.Configuration;
@@ -212,16 +387,22 @@ namespace KingdomHeartsPlugin.UIElements.Map
             if (a == null) return;
             if (_addon != (nint)a) { _textWas.Clear(); _notCoords.Clear(); _exitWas.Clear(); _addon = (nint)a; }   // window rebuilt: forget old nodes
             var on = Cfg.MapWindowTheme;
-            if (on || _tinted) Apply(a, on);
-            _tinted = on;
-            _bigLooks.Update(a, null, false, Cfg.MinimapStyle == 2 && Cfg.MinimapFfxPointer);
+            var map = Look != 0;
+            _traced = false;
+            Apply(a, on, map);
+            var traced = _traced;
+            _tinted = on || map;
+            Light(((FFXIVClientStructs.FFXIV.Client.UI.Atk2DMap*)&((FFXIVClientStructs.FFXIV.Client.UI.AddonAreaMap*)a)->AreaMap)->PlayerCone, Cfg.MapLight);
+            _bigLooks.Squares = Look == 3;
+            _bigLooks.Update(a, null, false, Cfg.MinimapStyle >= 2 && Cfg.MinimapFfxPointer);
+            if (Look == 3 && traced) _bigGrid.Big((FFXIVClientStructs.FFXIV.Client.UI.AddonAreaMap*)a, (AtkImageNode*)_picture, _bigLooks.Covers); else _bigGrid.Off();
         }
 
-        private void Apply(AtkUnitBase* a, bool on)
+        private void Apply(AtkUnitBase* a, bool on, bool mapOn)
         {
             var m = &a->UldManager;
-            var mapOn = on && Cfg.MapRecolor;
             for (var i = 0; i < m->NodeListCount; i++) Walk(m->NodeList[i], on, mapOn, 0, Part.Window);
+            _bigCircles.Update(a, mapOn);
             if (!on) { _textWas.Clear(); _notCoords.Clear(); }
         }
 
@@ -245,7 +426,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
                     if (part == Part.Button) Set(n, on, 45, 75, 140, 0, 10, 30);
                     // what a picture is goes by its file, not its size (FATE circles are big nodes too):
                     // the zone's map file (or our redrawn copy of it) is the map; other UI-sheet pictures are area circles
-                    else if (part == Part.Map && IsMapFile(n)) MapPicture(n, !mapOn ? 0 : Cfg.MinimapStyle == 1 ? 1 : 2, Cfg.MinimapStyle == 1 ? (byte)105 : (byte)121, Cfg.MinimapStyle == 1 ? (byte)137 : (byte)132, Cfg.MinimapStyle == 1 ? (byte)181 : (byte)156, Cfg.MinimapStyle == 1 ? (short)-117 : (short)-122, (short)(Cfg.MinimapStyle == 1 ? -111 : -90), (short)-55);   // exactly the minimap's colours   // same look as the minimap, so both share one redrawn picture
+                    else if (part == Part.Map && IsMapFile(n)) MapPicture(n, mapOn ? Look : 0);   // the same pictures as the minimap
                     else if (part == Part.Map) AreaCircle(n, mapOn);
                     // worked out from the big map's own colours (light tan ~213,199,142, dark ~129,107,38) so its
                     // light ground and dark edges land on the same slate blues as the minimap
@@ -312,6 +493,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             if (!mine && _circles.Remove((nint)n)) Set(n, false, 100, 100, 100, 0, 0, 0);
         }
 
+        private readonly FateCircles _bigCircles = new(), _miniCircles = new();   // the ones drawn with other pictures
         private readonly HashSet<nint> _circles = new();   // the pictures that are red right now
 
         private void MiniCircles(AtkResNode* n, bool on, AtkResNode* mapImage, int depth)
@@ -375,9 +557,12 @@ namespace KingdomHeartsPlugin.UIElements.Map
         /// <summary>The dressing around the open map window, drawn behind everything of ours.</summary>
         public void Draw()
         {
+            _miniGrid.Draw();
             DrawMiniPointer();
-            _bigLooks.Draw();
+            _miniLooks.Area = _miniGrid.Area; _miniLooks.AreaRound = !Cfg.ArtMinimap; _bigLooks.Area = _bigGrid.Area;
             _miniLooks.Draw();
+            _bigGrid.Draw();
+            _bigLooks.Draw();
             if (!Cfg.MapWindowTheme || KingdomHeartsPlugin.Gui.GameUiHidden) return;
             var a = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName("AreaMap", 1).Address;
             if (a == null || !a->IsVisible || a->RootNode == null) return;

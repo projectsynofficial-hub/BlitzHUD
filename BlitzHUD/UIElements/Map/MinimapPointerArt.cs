@@ -96,6 +96,16 @@ namespace KingdomHeartsPlugin.UIElements.Map
             for (var c = n->ChildNode; c != null; c = c->PrevSiblingNode) Collect(c, list, depth + 1);
         }
 
+        /// <summary>The game path of the file a picture was loaded from, whether or not it's showing right now.</summary>
+        public static string FileOf(AtkUldAsset* asset)
+        {
+            if (asset->AtkTexture.TextureType != TextureType.Resource || asset->AtkTexture.Resource == null) return "";
+            var handle = asset->AtkTexture.Resource->TexFileResourceHandle;
+            if (handle == null) return "";
+            var file = ((FFXIVClientStructs.FFXIV.Client.System.Resource.Handle.ResourceHandle*)handle)->FileName.ToString().Replace('\\', '/');
+            return (file.Contains(":/") || file.StartsWith("/") ? GamePathFor(Path.GetFileName(file).ToLowerInvariant()) : file).ToLowerInvariant();
+        }
+
         /// <summary>The game path a redirected file stands for, from its file name.</summary>
         public static string GamePathFor(string name)
         {
@@ -137,15 +147,22 @@ namespace KingdomHeartsPlugin.UIElements.Map
             return best;
         }
 
+        private const string Made = "v2";   // a new number when the pointer is drawn differently: the game keeps showing the old one from the same file
+
+        // measured from eight pictures of Final Fantasy X's minimap, as parts of the 32-pixel box: the ring is 15% of the map across
+        // everywhere, its line under a twenty-fifth of that, and the arrow a bit over half the ring long
+        internal const float RingR = 0.369f, RingW = 0.030f, Tip = 0.225f, Back = 0.175f, Side = 0.139f;
+
         /// <summary>Framework thread. A valid source: swap that picture (only the arrow's rectangle of it). Invalid: take the swap off.</summary>
         public void Update(List<Source> found, bool ourMinimapArt)
         {
-            if (found.Exists(IsOurs))   // our pointer is what's showing (also after a plugin reload): nothing to do
+            if (found.Exists(f => IsOurs(f) && f.Disk.Replace('\\', '/').Contains("/PointerArt/" + Made + "/", StringComparison.OrdinalIgnoreCase)))   // our pointer is what's showing (also after a plugin reload): nothing to do
             {
                 if (_applied == "") { _applied = "(showing)"; Status = "FFX pointer showing."; }
                 return;
             }
-            found = found.FindAll(f => !IsOurs(f));
+            // one from an earlier version of the plugin: made again from the game's own arrow
+            found = found.ConvertAll(f => { if (IsOurs(f)) f.Disk = ""; return f; });
             var listKey = found.Count == 0 ? "" : string.Join(";", found.ConvertAll(x => x.Key)) + (ourMinimapArt ? "|art" : "");
             if (listKey != "" && listKey == _applied && Environment.TickCount64 < _next) return;
             var src = listKey == "" ? default : (listKey == _lastList ? _lastPick : PickArrow(found, ourMinimapArt));
@@ -158,7 +175,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
 
             try
             {
-                var dir = Path.Combine(KingdomHeartsPlugin.Pi.GetPluginConfigDirectory(), "PointerArt");
+                var dir = Path.Combine(KingdomHeartsPlugin.Pi.GetPluginConfigDirectory(), "PointerArt", Made);
                 Directory.CreateDirectory(dir);
                 var map = new Dictionary<string, string>();
                 var hrFile = src.File.Contains("_hr1.tex");
@@ -264,7 +281,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
         }
 
         /// <summary>
-        /// FFX's field-map pointer, as in the game: a thin magenta ring near the edge of the box, and inside it a
+        /// FFX's field-map pointer, as in the game: a thin magenta ring, and inside it a
         /// long, narrow yellow triangle centred on the middle (no outline, nothing filled behind it). It points the
         /// way the original arrow pointed in its picture. RGBA, smoothed (4x4 samples a pixel).
         /// </summary>
@@ -273,13 +290,13 @@ namespace KingdomHeartsPlugin.UIElements.Map
             var px = new byte[w * h * 4];
             var s = Math.Min(w, h);
             float cx = w / 2f, cy = h / 2f;
-            var ringR = s * 0.46f;                         // the ring sits just inside the box edge
-            var ringW = MathF.Max(1.1f, s * 0.045f);       // thin, like FFX's
+            var ringR = s * RingR;
+            var ringW = MathF.Max(1.1f, s * RingW);
             var (sn, cs) = MathF.SinCos(angle);
             (float x, float y) Turn(float dx, float dy) => (cx + dx * cs - dy * sn, cy + dx * sn + dy * cs);   // clockwise on screen
-            var tip = Turn(0, -s * 0.27f);                 // long and narrow, spanning about a ring radius each way
-            var bl = Turn(-s * 0.165f, s * 0.235f);
-            var br = Turn(s * 0.165f, s * 0.235f);
+            var tip = Turn(0, -s * Tip);
+            var bl = Turn(-s * Side, s * Back);
+            var br = Turn(s * Side, s * Back);
             for (var y = 0; y < h; y++)
             for (var x = 0; x < w; x++)
             {

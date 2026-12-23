@@ -133,7 +133,10 @@ namespace KingdomHeartsPlugin.Configuration
         public bool MatchClockEnabled { get; set; } = true;
         public bool MapWindowTheme { get; set; } = true;   // the big map (M) in the Blitz theme
         public bool MapRecolor { get; set; } = true;       // ...and the parchment map picture itself in deep blue
-        public int MinimapStyle { get; set; } = 2;         // minimap picture: 0 the game's parchment, 1 blue, 2 FFX slate blue
+        public int MinimapStyle { get; set; } = 2;         // map pictures: 0 the game's parchment, 1 bright blue, 2 Blue Blitz, 3 Final Fantasy X
+        public bool MapLight { get; set; } = true;          // the light on the maps that shows which way your camera faces
+        public bool MinimapCompass { get; set; } = true;    // N E S W and the circle around the minimap
+        public bool MinimapFrame { get; set; } = true;      // the border around the minimap
         public bool MinimapFfxPointer { get; set; } = true; // FFX look: your arrow as a yellow pointer in a pink ring
         public float MinimapScale { get; set; } = 0f;        // minimap size from dragging its corner (0 = the HUD Layout size)
         public float MatchClockScale { get; set; } = 1f;
@@ -259,11 +262,39 @@ namespace KingdomHeartsPlugin.Configuration
         public void Initialize(IDalamudPluginInterface pluginInterface)
         {
             this._pluginInterface = pluginInterface;
+            _saved = Now();
         }
 
         public void Save()
         {
             this._pluginInterface.SavePluginConfig(this);
+            _saved = Now();
+        }
+
+        [NonSerialized]
+        private string _saved = "";
+
+        /// <summary>Saves if anything is different from what was last saved, so a change never depends on the Save button.</summary>
+        public void SaveIfChanged()
+        {
+            if (Now() != _saved) Save();
+        }
+
+        /// <summary>Every setting and its value, to compare.</summary>
+        private string Now()
+        {
+            var s = new System.Text.StringBuilder();
+            Add(s, this, 0);
+            return s.ToString();
+        }
+
+        /// <summary>One value, or everything inside a group or list of them.</summary>
+        private static void Add(System.Text.StringBuilder s, object? v, int depth)
+        {
+            if (v == null || v is string || v.GetType().IsPrimitive || v.GetType().IsEnum || depth > 4) { s.Append(v).Append('\n'); return; }
+            if (v is System.Collections.IEnumerable list) { foreach (var x in list) Add(s, x, depth + 1); s.Append(";\n"); return; }
+            foreach (var p in v.GetType().GetProperties()) if (p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0) { s.Append(p.Name).Append('='); Add(s, p.GetValue(v), depth + 1); }
+            foreach (var f in v.GetType().GetFields()) if (!f.IsStatic && f.Name != "SelectedRow") {   /* (changes with every hotbar switch: saved on closing) */ s.Append(f.Name).Append('='); Add(s, f.GetValue(v), depth + 1); }
         }
     }
 }

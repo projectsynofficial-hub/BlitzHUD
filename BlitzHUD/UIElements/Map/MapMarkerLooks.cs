@@ -10,6 +10,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Fate;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KingdomHeartsPlugin.Utilities;
+using GameMap = FFXIVClientStructs.FFXIV.Client.Game.UI.Map;
 
 namespace KingdomHeartsPlugin.UIElements.Map
 {
@@ -30,7 +31,44 @@ namespace KingdomHeartsPlugin.UIElements.Map
         /// <summary>A party dot that's still showing its own picture was seen: the swap still has to take.</summary>
         public bool SawPlainDot;
 
-        private enum Kind { None, Fate }
+        /// <summary>The way to your active quest as a red pointer in a ring on the map's edge. (FATEs keep the game's arrow, in red.)</summary>
+        public bool Ringed;
+        private readonly List<(Vector2 At, float Turn, float Size)> _ways = new();
+
+        /// <summary>The ways into other areas as plain green squares, the way Final Fantasy X marks them.</summary>
+        public bool Squares;
+        public (Vector2 Min, Vector2 Max)? Area;   // where the map is showing: a square at its edge is cut off there
+        public bool AreaRound;
+
+        /// <summary>
+        /// Where the line toward something far away crosses the map's edge: the pointer sits right on it, half in and
+        /// half out, as in Final Fantasy X.
+        /// </summary>
+        internal static Vector2 OnEdge(Vector2 at, Vector2 min, Vector2 max, bool round)
+        {
+            var mid = (min + max) / 2f; var half = (max - min) / 2f; var d = at - mid;
+            if (d.Length() < 1f) return at;
+            if (round) return mid + d / d.Length() * MathF.Min(half.X, half.Y);
+            return mid + d * MathF.Min(half.X / MathF.Max(MathF.Abs(d.X), 0.001f), half.Y / MathF.Max(MathF.Abs(d.Y), 0.001f));
+        }
+        private readonly List<(Vector2 At, float Size)> _exits = new();
+        private static readonly string[] ExitIcons = { "/060441", "/060446", "/060447", "/060457" };   // an arrow and stairs up and down; and what the minimap has: a dotted line with an arrow
+
+        private static bool IsExit(string file)
+        {
+            foreach (var e in ExitIcons) if (file.EndsWith(e + ".tex") || file.EndsWith(e + "_hr1.tex")) return true;
+            return false;
+        }
+
+        /// <summary>Our own is drawn in its place. (Not quite 0, or it couldn't be found again.)</summary>
+        private void Faint(AtkResNode* n) { n->Color.A = 1; n->Alpha_2 = 0; _faint.Add((nint)n); }
+        private void Unfaint(AtkResNode* n) { if (_faint.Remove((nint)n)) { n->Color.A = 255; n->Alpha_2 = 255; } }
+        private readonly HashSet<nint> _faint = new();
+
+        /// <summary>The icons and names on the map right now, on screen: the grid leaves them clear.</summary>
+        public readonly List<MapGrid.Cover> Covers = new();
+
+        private enum Kind { None, Fate, Quest }
 
         private readonly record struct Spot(nint Node, Vector2 At, float Turn, float Scale, int Alpha = 255);
 
@@ -44,20 +82,37 @@ namespace KingdomHeartsPlugin.UIElements.Map
         public void Update(AtkUnitBase* a, AddonNaviMap* nav, bool arrows, bool pointers)
         {
             if (a == null) return;
-            if (_addon != (nint)a) { _tinted.Clear(); _whose.Clear(); _toward.Clear(); _addon = (nint)a; }   // window rebuilt: forget old nodes
+            if (_addon != (nint)a) { _tinted.Clear(); _faint.Clear(); _whose.Clear(); _toward.Clear(); _addon = (nint)a; }   // window rebuilt: forget old nodes
             SawPlainDot = false;
-            if (!arrows && !pointers && _tinted.Count == 0) { _show.Clear(); return; }
+            _ways.Clear(); _stand = null; _exits.Clear(); Covers.Clear();
+            if (!arrows && !pointers && !Squares && _tinted.Count == 0 && _faint.Count == 0) { _show.Clear(); return; }
 
-            _dots.Clear(); _arrows.Clear(); _show.Clear(); _clip = null; _pin = null; _owners.Clear(); _markers.Clear();
+            _dots.Clear(); _arrows.Clear(); _show.Clear(); _clip = null; _pin = null; _owners.Clear(); _markers.Clear(); _questIcons.Clear(); _questMarks.Clear(); _quests.Clear();
+            if (Ringed && nav != null) ReadQuests();
             if (nav != null && arrows) ReadMarkers(nav);
             var m = &a->UldManager;
             for (var i = 0; i < m->NodeListCount; i++) Walk(m->NodeList[i], true, Kind.None, arrows, pointers);
+
+            if (Covers.Count > 0 && a->RootNode != null)
+            {
+                var by = new Vector2(a->RootNode->ScreenX - a->RootNode->X, a->RootNode->ScreenY - a->RootNode->Y);
+                for (var i = 0; i < Covers.Count; i++) Covers[i] = Covers[i] with { Min = Covers[i].Min + by, Max = Covers[i].Max + by };
+            }
+            if (_exits.Count > 0)
+            {
+                _shownAt = Environment.TickCount64;
+                var root = a->RootNode;
+                var shift = root != null ? new Vector2(root->ScreenX - root->X, root->ScreenY - root->Y) : Vector2.Zero;
+                for (var i = 0; i < _exits.Count; i++) _exits[i] = (_exits[i].At + shift, _exits[i].Size);
+            }
 
             var me = KingdomHeartsPlugin.Ot.LocalPlayer;
             if (me == null) return;
             var turn = nav == null ? 0f : MapTurn(nav);   // (the big map always has north up)
             if (_dots.Count > 0) TurnDots(me, nav, ref turn);
+            _me = new Vector2(me.Position.X, me.Position.Z);
             foreach (var arrow in _arrows) Colour(arrow, me, turn);
+            FarQuests(turn);
         }
 
         // ---------- reading the map ----------
@@ -78,6 +133,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 if (k.ComponentNode == null || k.IconId == 0) continue;
                 _markers[(nint)k.ComponentNode] = fates.Contains(k.IconId) || (k.SecondaryIconId != 0 && fates.Contains(k.SecondaryIconId)) ? Kind.Fate
                     : Kind.None;
+                if (Ringed && (IsQuest(k.IconId) || IsQuest(k.SecondaryIconId))) _questIcons.Add((nint)k.ComponentNode);
             }
         }
 
@@ -86,6 +142,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             if (n == null || _owners.Count > 5) return;
             shown &= n->IsVisible();
             if (n->Type == NodeType.Image) { Picture(n, shown, kind, arrows, pointers); return; }
+            if (n->Type == NodeType.Text && Squares && shown && _owners.Count > 0 && n->Color.A > 30 && n->Width is > 4 and < 260) Clear(n, 1f, false);
             if ((ushort)n->Type < 1000 || ((AtkComponentNode*)n)->Component == null) return;
             if (_markers.TryGetValue((nint)n, out var k)) kind = k == Kind.None ? (Kind)(-1) : k;   // (-1: a marker, but not one of ours)
             _owners.Add((nint)n);
@@ -94,13 +151,38 @@ namespace KingdomHeartsPlugin.UIElements.Map
             _owners.RemoveAt(_owners.Count - 1);
         }
 
+        private void Clear(AtkResNode* n, float part, bool round)
+        {
+            var p = Place(n);
+            var half = new Vector2(n->Width, n->Height) * p.Scale * part / 2f;
+            if (half.X > 60f && round) return;   // an area's circle, not an icon
+            Covers.Add(new MapGrid.Cover(p.At - half, p.At + half, round));
+        }
+
         private void Picture(AtkResNode* n, bool shown, Kind kind, bool arrows, bool pointers)
         {
-            var arrow = false;
+            var arrow = false; var exit = false;
             if (shown)
                 foreach (var s in MinimapPointerArt.SourcesOf(n))
                 {
-                    if (s.File.EndsWith("/060443.tex") || s.File.EndsWith("/060443_hr1.tex")) _pin = Place(n);
+                    if (_questIcons.Count > 0 && s.File.StartsWith("ui/icon/"))
+                        foreach (var o in _owners)   // a quest's icon: where its middle is
+                            if (_questIcons.Contains(o) && !_questMarks.Exists(q => q.Node == o)) _questMarks.Add((o, Place(n).At));
+                    if (Squares && n->Width <= 64 && n->Color.A > 30 && !IsExit(s.File))
+                    {
+                        if (s.File.EndsWith("/060443.tex") || s.File.EndsWith("/060443_hr1.tex")) Clear(n, 0.47f, true);   // your pointer: the lines run through its ring
+                        else if (s.File.StartsWith("ui/icon/") && !s.Disk.Contains("clear", StringComparison.OrdinalIgnoreCase)) Clear(n, 0.86f, true);
+                        else if (s.File.Contains("navimap") && Cell(s) >= 0) Clear(n, 0.8f, true);
+                    }
+                    if (Squares && IsExit(s.File))
+                    {
+                        exit = true; Faint(n);
+                        var spot = Place(n);
+                        _clip ??= MapBox();
+                        if (_clip is { } c && (spot.At.X < c.Min.X || spot.At.Y < c.Min.Y || spot.At.X > c.Max.X || spot.At.Y > c.Max.Y)) continue;   // past the edge of the map
+                        _exits.Add((spot.At, 10f * spot.Scale));   // in Final Fantasy X they're just under a third of the ring around you
+                    }
+                    else if (s.File.EndsWith("/060443.tex") || s.File.EndsWith("/060443_hr1.tex")) _pin = Place(n);
                     else if (s.File.EndsWith("/060421.tex") || s.File.EndsWith("/060421_hr1.tex"))
                     {
                         if (!pointers) continue;
@@ -113,12 +195,13 @@ namespace KingdomHeartsPlugin.UIElements.Map
                     {
                         Log(cell, kind);
                         if ((int)kind == -1) continue;                              // a quest's or something else's: leave it
-                        if (kind == Kind.None && cell != 2) continue;               // no marker known: only the blue one can be ours
+                        if (kind == Kind.None && cell != 2 && !Ringed) continue;    // no marker known: only the blue one can be a FATE's
                         arrow = true; _arrows.Add(((nint)n, Place(n).At, kind, cell));
                     }
                 }
             // the game reuses these pictures for other markers: anything that stopped being ours goes back at once
             if (!arrow && _tinted.Remove((nint)n)) Tint(n, null, default);
+            if (!arrow && !exit) Unfaint(n);
         }
 
         /// <summary>The visible part of the map the dots sit on: the smallest big box around them.</summary>
@@ -175,7 +258,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
                                               : new[] { -cam, 0f, ring, -ring, cam, MathF.PI - cam, cam - MathF.PI };
         }
 
-        private float MapTurn(AddonNaviMap* nav)
+        internal float MapTurn(AddonNaviMap* nav)
         {
             if (_locked != nav->NaviMap.NorthLockedUp) { _locked = nav->NaviMap.NorthLockedUp; _way = 0; Array.Clear(_off); }
             return Ways(nav)[_way];
@@ -234,10 +317,34 @@ namespace KingdomHeartsPlugin.UIElements.Map
         /// <summary>The party's pointers: the player's own pointer, smaller and without the ring.</summary>
         public void Draw()
         {
-            if (_show.Count == 0 || KingdomHeartsPlugin.Gui.GameUiHidden || Environment.TickCount64 - _shownAt > 100) return;   // the map stopped drawing
+            if (_show.Count + _ways.Count + _exits.Count + (_stand != null ? 1 : 0) == 0 || KingdomHeartsPlugin.Gui.GameUiHidden || Environment.TickCount64 - _shownAt > 100) return;   // the map stopped drawing
             var dl = ImGui.GetBackgroundDrawList();
             var menu = MenuOpen();
             var col = ImGui.GetColorU32(new Vector4(Yellow / 255f, 1f));
+            var green = ImGui.GetColorU32(new Vector4(0.33f, 0.88f, 0.30f, 1f));
+            if (_exits.Count > 0 && Area is { } area) dl.PushClipRect(area.Min, area.Max, true);
+            foreach (var (at, size) in _exits)
+            {
+                if (_stand is { } st && Vector2.Distance(st.At, at) < size) continue;   // the pointer stands there instead
+                var start = dl.VtxBuffer.Size; var istart = dl.IdxBuffer.Size;
+                var a = new Vector2(MathF.Round(at.X - size / 2), MathF.Round(at.Y - size / 2));
+                dl.AddRectFilled(a, a + new Vector2(MathF.Max(5f, MathF.Round(size))), green);
+                if (menu) OverlayYield.Apply(dl, start, istart);
+            }
+            if (_exits.Count > 0 && Area != null) dl.PopClipRect();
+            var red = ImGui.GetColorU32(new Vector4(0.90f, 0.33f, 0.22f, 1f)); var pink = ImGui.GetColorU32(new Vector4(1f, 0.55f, 0.85f, 1f));
+            var ways = new List<(Vector2 At, float Turn, float Size)>();
+            foreach (var w in _ways) ways.Add(w with { At = Area is { } edge ? OnEdge(w.At, edge.Min, edge.Max, AreaRound) : w.At });
+            if (_stand is { } stand) ways.Add(stand);
+            foreach (var (at, turn, size) in ways)
+            {
+                var start = dl.VtxBuffer.Size; var istart = dl.IdxBuffer.Size;
+                // Final Fantasy X's: the same arrow as yours, in a ring a bit smaller
+                Vector2 P(float x, float y) => at + Turned(new Vector2(x, y) * size, turn);
+                dl.AddTriangleFilled(P(0, -MinimapPointerArt.Tip), P(MinimapPointerArt.Side, MinimapPointerArt.Back), P(-MinimapPointerArt.Side, MinimapPointerArt.Back), red);
+                dl.AddCircle(at, size * MinimapPointerArt.RingR * 0.83f, pink, 32, MathF.Max(1.1f, size * MinimapPointerArt.RingW));
+                if (menu) OverlayYield.Apply(dl, start, istart);
+            }
             foreach (var (at, turn, size) in _show)
             {
                 var start = dl.VtxBuffer.Size; var istart = dl.IdxBuffer.Size;
@@ -371,19 +478,205 @@ namespace KingdomHeartsPlugin.UIElements.Map
             var kind = a.Kind;
             if (kind == Kind.None)
             {
-                kind = Toward(a.At, me, turn, _toward.GetValueOrDefault(a.Node));
+                kind = Toward(a.At, me, turn, _toward.GetValueOrDefault(a.Node), a.Cell == 2);
                 if (_toward.Count > 256) _toward.Clear();
                 _toward[a.Node] = kind;
             }
             var n = (AtkResNode*)a.Node;
-            if (kind == Kind.Fate) { Tint(n, Red, Base[a.Cell]); _tinted.Add(a.Node); }
+            if (kind == Kind.Quest)
+            {
+                if (_tinted.Remove(a.Node)) Tint(n, null, default);
+                if (_pin is { } me2) { Way(a.At, me2); if (a.Cell != 2) _pointed.Add(a.At - me2.At); Faint(n); return; }
+            }
+            if (kind == Kind.Fate)
+            {
+                Tint(n, Red, Base[a.Cell]); _tinted.Add(a.Node);
+            }
             else if (_tinted.Remove(a.Node)) Tint(n, null, default);
+            Unfaint(n);
+        }
+
+        /// <summary>A red pointer on the map's edge, the way of this spot. One for each direction.</summary>
+        private void Way(Vector2 at, Spot pin)
+        {
+            var root = ((AtkUnitBase*)_addon)->RootNode;
+            var shift = root != null ? new Vector2(root->ScreenX - root->X, root->ScreenY - root->Y) : Vector2.Zero;
+            var d = at - pin.At;
+            var on = MathF.Atan2(d.X, -d.Y);
+            foreach (var w in _ways) if (Apart(w.Turn, on) < 0.06f) return;
+            _ways.Add((at + shift, on, 32f * pin.Scale));
+            _shownAt = Environment.TickCount64;
+        }
+
+        // ---------- the active quest, when it's too far away to be on the minimap (Final Fantasy X look) ----------
+
+        /// <summary>How big the minimap shows one step in the world (0: not known yet).</summary>
+        public float PerStep;
+        private Vector2 _me;
+        private readonly List<(uint Icon, Vector2 At)> _quests = new();          // your active quest: where it is in this zone
+        private readonly List<Vector2> _others = new();                          // your other quests
+        private readonly List<uint> _goals = new();                              // the maps it's on, when that's not this one
+        private List<Vector2> _route = new();                                    // the exits on the way there
+        private (Vector2 At, float Turn, float Size)? _stand;                    // the pointer standing at an exit you can see
+        private float _standTurn;
+        private bool _elsewhere;                                                 // the active one is in another area
+        private string _active = ""; private long _activeAt;
+        private readonly HashSet<nint> _questIcons = new();                      // the minimap markers that could be its
+        private readonly List<(nint Node, Vector2 At)> _questMarks = new();      // and where those show
+        private readonly List<Vector2> _pointed = new();                         // the ways the game's own quest arrows point
+        private bool _far;
+
+        private void ReadQuests()
+        {
+            _pointed.Clear(); _others.Clear(); _goals.Clear(); _route = new(); _elsewhere = false;
+            var map = GameMap.Instance();
+            if (map == null) return;
+            if (Environment.TickCount64 - _activeAt > 500) { _activeAt = Environment.TickCount64; _active = Active(map); }
+            if (_active == "") return;
+            var here = KingdomHeartsPlugin.Cs.TerritoryType; var floor = KingdomHeartsPlugin.Cs.MapId;
+            foreach (ref var q in map->QuestMarkers)
+            {
+                var spots = q.MarkerData.AsSpan();
+                if (spots.Length == 0) continue;
+                var it = NameOf(ref q) == _active;
+                foreach (ref var d in spots)
+                {
+                    if (d.IconId == 0) continue;
+                    if (d.TerritoryTypeId != here || (d.MapId != 0 && d.MapId != floor)) { if (it && d.MapId != 0 && !_goals.Contains(d.MapId)) _goals.Add(d.MapId); continue; }
+                    var at = new Vector2(d.Position.X, d.Position.Z);
+                    if (it) _quests.Add((d.IconId, at)); else _others.Add(at);
+                }
+            }
+            _elsewhere = _quests.Count == 0;
+            if (!_elsewhere) return;
+            _route = MapRoute.Toward(floor, _goals);
+            if (MapRoute.Exits != null) Note($"{_active}: on map {string.Join(", ", _goals)}, from map {floor} by {_route.Count} exit(s)");
+        }
+
+        private static string NameOf(ref FFXIVClientStructs.FFXIV.Client.Game.UI.MarkerInfo q)
+        {
+            fixed (void* p = &q.Label) return Read(p);
+        }
+
+        private static string Read(void* p)
+        {
+            try { return Dalamud.Memory.MemoryHelper.ReadSeString((FFXIVClientStructs.FFXIV.Client.System.String.Utf8String*)p).TextValue.Trim(); } catch { return ""; }
+        }
+
+        /// <summary>The active quest: the one highest up in your duty list.</summary>
+        private static string Active(GameMap* map)
+        {
+            var list = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName("_ToDoList", 1).Address;
+            if (list == null) return "";
+            var names = new HashSet<string>();
+            foreach (ref var q in map->QuestMarkers) if (q.MarkerData.AsSpan().Length > 0) { var s = NameOf(ref q); if (s.Length > 1) names.Add(s); }
+            var best = ""; var top = float.MaxValue;
+            void Look(AtkResNode* n, int depth)
+            {
+                if (n == null || depth > 5 || !n->IsVisible()) return;
+                if (n->Type == NodeType.Text)
+                {
+                    if (n->ScreenY >= top) return;
+                    var s = Read(&((AtkTextNode*)n)->NodeText);
+                    if (s.Length == 0) return;
+                    foreach (var name in names) if (s == name || (s.Length < name.Length + 6 && s.Contains(name))) { best = name; top = n->ScreenY; break; }   // (the list can put an icon before it)
+                    return;
+                }
+                if ((ushort)n->Type < 1000 || ((AtkComponentNode*)n)->Component == null) return;
+                var cm = &((AtkComponentNode*)n)->Component->UldManager;
+                for (var j = 0; j < cm->NodeListCount; j++) Look(cm->NodeList[j], depth + 1);
+            }
+            var m = &list->UldManager;
+            for (var i = 0; i < m->NodeListCount; i++) Look(m->NodeList[i], 0);
+            Note(best != "" ? $"active quest: {best}" : $"no active quest found among: {string.Join(" | ", names)}");
+            return best;
+        }
+
+        /// <summary>The active quest's icon, or a way to another area for a quest when that's where it is (icons 070961 and on: a quest with an arrow on it).</summary>
+        private bool IsQuest(uint icon)
+        {
+            if (_elsewhere) return icon is >= 70961 and <= 70999;
+            foreach (var q in _quests) if (q.Icon == icon) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// The active quest, when it isn't on the part of the map you can see: a red pointer on the edge, and the game's
+        /// own icon for it there goes. One pointer, for the nearest place it wants you. In another area, it's the way there that counts,
+        /// if only one is marked.
+        /// </summary>
+        private void FarQuests(float turn)
+        {
+            if (!Ringed || _pin is not { } pin || Area is not { } area) { _far = false; return; }
+            var root = ((AtkUnitBase*)_addon)->RootNode;
+            var shift = root != null ? new Vector2(root->ScreenX - root->X, root->ScreenY - root->Y) : Vector2.Zero;
+            var slack = _far ? -4f : 0f;   // (so one right on the edge doesn't flicker)
+            if (_elsewhere && _route.Count > 0 && PerStep > 0f)
+            {
+                // the exit to take, on every map along the way
+                var exit = _route[0];
+                foreach (var e in _route) if (Vector2.Distance(e, _me) < Vector2.Distance(exit, _me)) exit = e;
+                var to = Turned(exit - _me, turn) * PerStep;
+                _far = Outside(pin.At + shift + to, area, slack);
+                if (to.Length() > 10f) _standTurn = MathF.Atan2(to.X, -to.Y);
+                if (_far) Way(pin.At + to, pin);
+                else { _stand = (pin.At + to + shift, _standTurn, 32f * pin.Scale); _shownAt = Environment.TickCount64; }
+                // the game's own icon for "a quest is this way" there
+                foreach (var (node, at) in _questMarks)
+                    if (_far ? Same(to, at - pin.At) && (at - pin.At).Length() > 40f * pin.Scale : Vector2.Distance(at - pin.At, to) < 22f * pin.Scale) FaintAll((AtkResNode*)node, 0);
+                return;
+            }
+            if (_elsewhere)
+            {
+                if (_questMarks.Count != 1) { _far = false; return; }
+                var (node, at) = _questMarks[0]; var d = at - pin.At;
+                _far = Outside(at + shift, area, slack);
+                foreach (var p in _pointed) _far |= Same(p, d) && d.Length() > p.Length() * 0.7f;
+                if (_far) { Way(at, pin); FaintAll((AtkResNode*)node, 0); }
+                return;
+            }
+            if (_quests.Count == 0 || PerStep <= 0f) { _far = false; return; }
+            var near = _quests[0].At;
+            foreach (var q in _quests) if (Vector2.Distance(q.At, _me) < Vector2.Distance(near, _me)) near = q.At;
+            var real = Turned(near - _me, turn) * PerStep;
+            _far = Outside(pin.At + shift + real, area, slack);
+            if (!_far) return;
+            Way(pin.At + real, pin);
+            foreach (var (node, at) in _questMarks)
+            {
+                var d = at - pin.At;
+                if (Same(real, d) && !Taken(d, turn)) FaintAll((AtkResNode*)node, 0);
+            }
+        }
+
+        private static bool Same(Vector2 a, Vector2 b) => a.Length() > 6f && b.Length() > 6f && Apart(MathF.Atan2(a.Y, a.X), MathF.Atan2(b.Y, b.X)) < 0.12f;
+
+        /// <summary>Is one of your other quests right where this icon is? Then the icon is that one's.</summary>
+        private bool Taken(Vector2 at, float turn)
+        {
+            foreach (var q in _others) if (Vector2.Distance(Turned(q - _me, turn) * PerStep, at) < 6f) return true;
+            return false;
+        }
+
+        private bool Outside(Vector2 at, (Vector2 Min, Vector2 Max) area, float slack)
+        {
+            if (AreaRound) return Vector2.Distance(at, (area.Min + area.Max) / 2f) > (area.Max.X - area.Min.X) / 2f + slack;
+            return at.X < area.Min.X - slack || at.Y < area.Min.Y - slack || at.X > area.Max.X + slack || at.Y > area.Max.Y + slack;
+        }
+
+        private void FaintAll(AtkResNode* n, int depth)
+        {
+            if (n == null || depth > 3) return;
+            if (n->Type == NodeType.Image) { if (n->IsVisible() && n->Color.A != 0) Faint(n); return; }
+            if ((ushort)n->Type < 1000 || ((AtkComponentNode*)n)->Component == null) return;
+            var cm = &((AtkComponentNode*)n)->Component->UldManager;
+            for (var j = 0; j < cm->NodeListCount; j++) FaintAll(cm->NodeList[j], depth + 1);
         }
 
         /// <summary>An arrow the marker list doesn't cover: is there a FATE the way it points?</summary>
         private readonly Dictionary<nint, Kind> _toward = new();
 
-        private Kind Toward(Vector2 at, IGameObject me, float turn, Kind before)
+        private Kind Toward(Vector2 at, IGameObject me, float turn, Kind before, bool fates)
         {
             if (_pin is not { } pin) return Kind.None;
             var dir = at - pin.At;
@@ -397,9 +690,12 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 if (off < best) { best = off; kind = k; }
             }
             var fm = FateManager.Instance();
-            if (fm != null)
+            if (fm != null && fates)
                 foreach (var f in fm->Fates.AsSpan())
                     if (f.Value != null) Try(new Vector2(f.Value->Location.X - me.Position.X, f.Value->Location.Z - me.Position.Z), Kind.Fate);
+            if (kind == Kind.Fate) return kind;   // a FATE's arrow stays its own, even with the quest the same way
+            foreach (var q in _quests) Try(q.At - _me, Kind.Quest);
+            if (_quests.Count == 0 && _questMarks.Count == 1) Try(Turned(_questMarks[0].At - pin.At, -turn), Kind.Quest);   // (the way to it, when it's in another area)
             return kind;
         }
 
@@ -422,7 +718,12 @@ namespace KingdomHeartsPlugin.UIElements.Map
         private static void Log(int cell, Kind kind)
         {
             var line = $"arrow {new[] { "orange", "green", "blue", "red", "white", "yellow" }[cell]}: {((int)kind == -1 ? "another marker" : kind == Kind.None ? "no marker known, going by direction" : kind.ToString())}";
-            if (!_logged.Add(line)) return;
+            Note(line);
+        }
+
+        private static void Note(string line)
+        {
+            if (_logged.Count > 80 || !_logged.Add(line)) return;
             try
             {
                 var dir = Path.Combine(KingdomHeartsPlugin.Pi.GetPluginConfigDirectory(), "PointerArt");
