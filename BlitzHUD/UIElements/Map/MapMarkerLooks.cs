@@ -332,17 +332,18 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 if (menu) OverlayYield.Apply(dl, start, istart);
             }
             if (_exits.Count > 0 && Area != null) dl.PopClipRect();
-            var red = ImGui.GetColorU32(new Vector4(0.90f, 0.33f, 0.22f, 1f)); var pink = ImGui.GetColorU32(new Vector4(1f, 0.55f, 0.85f, 1f));
+            var grown = Grown(Environment.TickCount64);
+            var red = ImGui.GetColorU32(new Vector4(Vector3.Lerp(Fresh, Spread, grown), 1f)); var pink = ImGui.GetColorU32(new Vector4(1f, 0.55f, 0.85f, 1f));
             var ways = new List<(Vector2 At, float Turn, float Size)>();
             foreach (var w in _ways) ways.Add(w with { At = Area is { } edge ? OnEdge(w.At, edge.Min, edge.Max, AreaRound) : w.At });
             if (_stand is { } stand) ways.Add(stand);
             foreach (var (at, turn, size) in ways)
             {
                 var start = dl.VtxBuffer.Size; var istart = dl.IdxBuffer.Size;
-                // Final Fantasy X's: the same arrow as yours, in a ring a bit smaller
+                // Final Fantasy X's: the same arrow as yours, with a ring spreading out from its middle
                 Vector2 P(float x, float y) => at + Turned(new Vector2(x, y) * size, turn);
                 dl.AddTriangleFilled(P(0, -MinimapPointerArt.Tip), P(MinimapPointerArt.Side, MinimapPointerArt.Back), P(-MinimapPointerArt.Side, MinimapPointerArt.Back), red);
-                dl.AddCircle(at, size * MinimapPointerArt.RingR * 0.83f, pink, 32, MathF.Max(1.1f, size * MinimapPointerArt.RingW));
+                if (grown > 0.04f) dl.AddCircle(at, size * MinimapPointerArt.RingR * grown, pink, 36, MathF.Max(0.9f, size * MinimapPointerArt.RingW * (0.35f + 0.65f * grown)));
                 if (menu) OverlayYield.Apply(dl, start, istart);
             }
             foreach (var (at, turn, size) in _show)
@@ -495,6 +496,14 @@ namespace KingdomHeartsPlugin.UIElements.Map
             else if (_tinted.Remove(a.Node)) Tint(n, null, default);
             Unfaint(n);
         }
+
+        // timed from Final Fantasy X itself: the ring starts as a dot in the arrow, grows evenly to the size of your own ring and
+        // starts over, every 32 frames of 60 a second; the arrow goes from orange to deep red with it
+        private const double Ripple = 32000.0 / 60.0;
+        private static readonly Vector3 Fresh = new(0.92f, 0.42f, 0.20f), Spread = new(0.86f, 0.35f, 0.40f);
+
+        /// <summary>How far the ring has spread: 0 a dot, 1 full size.</summary>
+        internal static float Grown(long now) => (float)(now % Ripple / Ripple);
 
         /// <summary>A red pointer on the map's edge, the way of this spot. One for each direction.</summary>
         private void Way(Vector2 at, Spot pin)

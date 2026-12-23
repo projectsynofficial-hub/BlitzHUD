@@ -12,6 +12,8 @@ namespace KingdomHeartsPlugin.Configuration
         public const float PortraitX = 0;
         public const float PortraitY = 0;
         public const float PortraitScale = 1f;
+        public const bool PortraitCrop = true;
+        public const float PortraitCropStart = 140f;
         public const bool PortraitRedWhenDamaged = true;
         public const bool PortraitRedWhenDanger = true;
         public const string PortraitNormalImage = "";
@@ -25,6 +27,8 @@ namespace KingdomHeartsPlugin.Configuration
         public float PortraitX { get; set; } = Defaults.PortraitX;
         public float PortraitY { get; set; } = Defaults.PortraitY;
         public float PortraitScale { get; set; } = Defaults.PortraitScale;
+        public bool PortraitCrop { get; set; } = Defaults.PortraitCrop;              // the lower half stays inside the ring
+        public float PortraitCropStart { get; set; } = Defaults.PortraitCropStart;   // how far down that starts (the frame is 256 high)
         public bool PortraitRedWhenDamaged { get; set; }  = Defaults.PortraitRedWhenDamaged;
         public bool PortraitRedWhenDanger { get; set; } = Defaults.PortraitRedWhenDanger;
         public string PortraitNormalImage { get; set; } = Defaults.PortraitNormalImage;
@@ -92,20 +96,38 @@ namespace KingdomHeartsPlugin.UIElements.Experience
 
             if (realDamagedAlpha > 0.595f && PortraitHurt != "")
             {
-                ImageDrawing.DrawImage(drawList, ImageDrawing.GetSharedTexture(PortraitHurt), KingdomHeartsPlugin.Ui.Configuration.PortraitScale, drawPosition, ImGui.GetColorU32(new Vector4(1 - lowHealthAlpha, 1 - damagedAlpha - portraitDangerAlpha, 1 - damagedAlpha - portraitDangerAlpha, 1)));
+                Picture(drawList, PortraitHurt, KingdomHeartsPlugin.Ui.Configuration.PortraitScale, drawPosition, ImGui.GetColorU32(new Vector4(1 - lowHealthAlpha, 1 - damagedAlpha - portraitDangerAlpha, 1 - damagedAlpha - portraitDangerAlpha, 1)));
             }
             else if (dangerStatus && PortraitDanger != "")
             {
-                ImageDrawing.DrawImage(drawList, ImageDrawing.GetSharedTexture(PortraitDanger), KingdomHeartsPlugin.Ui.Configuration.PortraitScale, drawPosition, ImGui.GetColorU32(new Vector4(1 - lowHealthAlpha, 1 - portraitDangerAlpha * 0.8f, 1 - portraitDangerAlpha * 0.8f, 1)));
+                Picture(drawList, PortraitDanger, KingdomHeartsPlugin.Ui.Configuration.PortraitScale, drawPosition, ImGui.GetColorU32(new Vector4(1 - lowHealthAlpha, 1 - portraitDangerAlpha * 0.8f, 1 - portraitDangerAlpha * 0.8f, 1)));
             }
             else if (inCombat && PortraitCombat != "")
             {
-                ImageDrawing.DrawImage(drawList, ImageDrawing.GetSharedTexture(PortraitCombat), KingdomHeartsPlugin.Ui.Configuration.PortraitScale, drawPosition, ImGui.GetColorU32(new Vector4(1 - lowHealthAlpha, 1 - damagedAlpha - portraitDangerAlpha, 1 - damagedAlpha - portraitDangerAlpha, 1)));
+                Picture(drawList, PortraitCombat, KingdomHeartsPlugin.Ui.Configuration.PortraitScale, drawPosition, ImGui.GetColorU32(new Vector4(1 - lowHealthAlpha, 1 - damagedAlpha - portraitDangerAlpha, 1 - damagedAlpha - portraitDangerAlpha, 1)));
             }
             else if (PortraitNormal != "")
             {
-                ImageDrawing.DrawImage(drawList, ImageDrawing.GetSharedTexture(PortraitNormal), KingdomHeartsPlugin.Ui.Configuration.PortraitScale, drawPosition, ImGui.GetColorU32(new Vector4(1 - lowHealthAlpha, 1 - damagedAlpha - portraitDangerAlpha, 1 - damagedAlpha - portraitDangerAlpha, 1)));
+                Picture(drawList, PortraitNormal, KingdomHeartsPlugin.Ui.Configuration.PortraitScale, drawPosition, ImGui.GetColorU32(new Vector4(1 - lowHealthAlpha, 1 - damagedAlpha - portraitDangerAlpha, 1 - damagedAlpha - portraitDangerAlpha, 1)));
             }
+        }
+
+        private static void Picture(ImDrawListPtr drawList, string path, float scale, Vector2 position, uint color)
+        {
+            var cfg = KingdomHeartsPlugin.Ui.Configuration;
+            if (cfg.PortraitCrop) global::KingdomHeartsPlugin.UIElements.Experience.PortraitCrop.Draw(drawList, path, scale, position, position.Y - cfg.PortraitY, color);
+            else ImageDrawing.DrawImage(drawList, ImageDrawing.GetSharedTexture(path), scale, position, color);
+        }
+
+        /// <summary>Sizes and places the normal picture to fill the ring.</summary>
+        public static void FitToRing()
+        {
+            if (PortraitNormal == "") return;
+            var tex = ImageDrawing.GetSharedTexture(PortraitNormal).GetWrapOrEmpty();
+            if (tex.Width < 2 || tex.Height < 2) return;
+            var (at, scale) = global::KingdomHeartsPlugin.UIElements.Experience.PortraitCrop.Fit(tex.Width, tex.Height);
+            var cfg = KingdomHeartsPlugin.Ui.Configuration;
+            cfg.PortraitX = at.X; cfg.PortraitY = at.Y; cfg.PortraitScale = scale;
         }
 
         public static void Dispose()

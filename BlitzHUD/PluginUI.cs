@@ -1305,6 +1305,15 @@ namespace KingdomHeartsPlugin
             {
                 Configuration.PortraitScale = portraitScale;
             }
+            if (ImGui.Button("Fit to ring##Portrait")) Portrait.FitToRing();
+
+            var portraitCrop = Configuration.PortraitCrop;
+            if (ImGui.Checkbox("Crop the lower half to the ring##Portrait", ref portraitCrop)) Configuration.PortraitCrop = portraitCrop;
+            if (portraitCrop)
+            {
+                var cropStart = Configuration.PortraitCropStart;
+                if (ImGui.SliderFloat("Crop starts at##Portrait", ref cropStart, 80f, 200f, "%.0f")) Configuration.PortraitCropStart = cropStart;
+            }
 
             var redWhenDamaged = Configuration.PortraitRedWhenDamaged;
             if (ImGui.Checkbox("Red Color When Damaged##Portrait", ref redWhenDamaged))
