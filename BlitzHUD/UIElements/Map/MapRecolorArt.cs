@@ -77,11 +77,11 @@ namespace KingdomHeartsPlugin.UIElements.Map
         }
 
         private static string Home => Path.Combine(KingdomHeartsPlugin.Pi.GetPluginConfigDirectory(), "MapColour");
-        private static readonly string[] Current = { "", "1v6", "2v6", "3v7" };   // each look's folder: a new number means they're all made again
+        private static readonly string[] Current = { "", "1v6", "2v6", "3v9" };   // each look's folder: a new number means they're all made again
 
         /// <summary>Is this one of the traced Final Fantasy X maps (the ones that get the grid)?</summary>
         public static bool Traced(string disk) =>
-            disk.Replace('\\', '/').Contains("/MapColour/3v7/", StringComparison.OrdinalIgnoreCase)
+            disk.Replace('\\', '/').Contains("/MapColour/3v9/", StringComparison.OrdinalIgnoreCase)
             && !disk.Contains("ui_map_region", StringComparison.OrdinalIgnoreCase) && !disk.Contains("ui_map_world", StringComparison.OrdinalIgnoreCase);
         private string Folder => Path.Combine(Home, _style);
 
@@ -267,7 +267,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             if (style == 3)
             {
                 Func<int, int, (float r, float g, float b)> pixel;
-                var ground = gamePath.StartsWith("ui/map/region") || gamePath.StartsWith("ui/map/world") || !solid ? null : MapTrace.Ground(Half(lum, w, h, lo, hi), w / 2, h / 2);
+                var ground = gamePath.StartsWith("ui/map/region") || gamePath.StartsWith("ui/map/world") || !solid ? null : MapTrace.Ground(Half(lum, w, h, lo, hi), w / 2, h / 2, MapHints.For(gamePath, w / 2, h / 2));
                 if (ground != null) pixel = (x, y) => FinalFantasy(ground, w, h, x, y);
                 else pixel = (x, y) =>
                 {
