@@ -133,7 +133,7 @@ namespace KingdomHeartsPlugin.Configuration
         public bool MatchClockEnabled { get; set; } = true;
         public bool MapWindowTheme { get; set; } = true;   // the big map (M) in the Blitz theme
         public bool MapRecolor { get; set; } = true;       // ...and the parchment map picture itself in deep blue
-        public int MinimapStyle { get; set; } = 2;         // map pictures: 0 the game's parchment, 1 bright blue, 2 Blue Blitz, 3 Final Fantasy X
+        public int MinimapStyle { get; set; } = 3;         // map pictures: 0 the game's parchment, 1 bright blue, 2 Blue Blitz, 3 Final Fantasy X
         public bool MapLight { get; set; } = true;          // the light on the maps that shows which way your camera faces
         public bool MinimapCompass { get; set; } = true;    // N E S W and the circle around the minimap
         public bool MinimapFrame { get; set; } = true;      // the border around the minimap

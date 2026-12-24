@@ -134,8 +134,9 @@ namespace KingdomHeartsPlugin.UIElements.Party
         /// Rows are matched by name first. A row whose name can't be matched (a name the game cut short,
         /// an unusual name, a cross-world player) still counts if it shows a level: it gets the next party
         /// member nobody's row has claimed yet, so no one goes missing and rows stay evenly spaced.</summary>
-        private static List<(Vector2 min, Vector2 max, Member m, int slot)> Rows(AtkUnitBase* a, List<Member> members)
+        private static List<(Vector2 min, Vector2 max, Member m, int slot)> Rows(AtkUnitBase* a, List<Member> members, out float scale)
         {
+            scale = 0f;
             var rows = new List<(Vector2 min, Vector2 max, Member? m, int slot, string text)>();
             var m = &a->UldManager;
             for (var i = 0; i < m->NodeListCount; i++)
@@ -162,6 +163,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 }
                 if (who == null && rowText == "") continue;   // not a member row (buttons, headers...)
                 var sc = ChainScale(n);
+                if (scale <= 0f) scale = sc;
                 var min = new Vector2(n->ScreenX, n->ScreenY);
                 rows.Add((min, min + new Vector2(n->Width * sc, n->Height * sc), who, slot, rowText));
             }
@@ -277,7 +279,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
             if (KingdomHeartsPlugin.Gui.GameUiHidden) return;
 
             var members = Members();
-            var rows = Rows(a, members);
+            var rows = Rows(a, members, out var scale);
             if (rows.Count == 0) { SetHidden(a, false); _hid = false; return; }   // couldn't read the list: show the game's own
 
             var dl = ImGui.GetBackgroundDrawList();
@@ -291,18 +293,20 @@ namespace KingdomHeartsPlugin.UIElements.Party
             Outlined(dl, new Vector2(first.min.X + 4, first.min.Y - fs * 1.2f), fs, Gold, header);
             dl.AddLine(new Vector2(first.min.X + 4, first.min.Y - fs * .12f), new Vector2(first.min.X + 4 + TextW(header, fs) + 30, first.min.Y - fs * .12f), U(Royal), 2f);
 
-            // a row's component box can be taller than the spacing between rows: use the real pitch so rows never overlap
-            var pitches = new List<float>();
-            for (var i = 0; i + 1 < rows.Count; i++) pitches.Add(rows[i + 1].min.Y - rows[i].min.Y);
-            var typical = pitches.Count > 0 ? pitches.Where(v => v > 8).DefaultIfEmpty(44f).Min() : 0f;
+            // The game puts rows 40 px apart (at 100 % size). Going by that, and not by the gaps between the rows showing right now,
+            // keeps everything the same size alone, in a small party, and while a duty is still loading people in.
+            var typical = 40f * (scale > 0f ? scale : 1f);
+            var closest = typical;
+            for (var i = 0; i + 1 < rows.Count; i++)
+                if (rows[i + 1].min.Y - rows[i].min.Y is var gap && gap > typical * .5f) closest = MathF.Min(closest, gap);   // rows moved closer together by something else
+            typical = closest;
             var topHp = MathF.Max(1f, rows.Max(r => (float)r.m.MaxHp));
             var topMp = MathF.Max(1f, rows.Max(r => (float)r.m.MaxMp));
             var fitted = new List<(Vector2 min, Vector2 max, Member m, int slot)>();
             for (var i = 0; i < rows.Count; i++)
             {
                 var (min, max, m, slot) = rows[i];
-                var pitch = i < pitches.Count ? MathF.Min(pitches[i], typical > 8 ? typical : pitches[i]) : typical;
-                if (pitch > 8) max.Y = MathF.Min(max.Y, min.Y + pitch - 2f);
+                max.Y = MathF.Min(max.Y, min.Y + typical - 2f);
                 max.Y = MathF.Min(max.Y, min.Y + 46f * MathF.Max(.5f, (max.X - min.X) / 320f));   // never taller than a normal row
                 fitted.Add((min, max, m, slot));
             }
@@ -313,9 +317,8 @@ namespace KingdomHeartsPlugin.UIElements.Party
             {
                 var last = fitted[^1];
                 var rh = last.max.Y - last.min.Y;
-                var step = typical > 8 ? typical : rh + 4f;
                 var yy = last.min.Y;
-                foreach (var mm in missing) { yy += step; fitted.Add((new Vector2(last.min.X, yy), new Vector2(last.max.X, yy + rh), mm, 0)); }
+                foreach (var mm in missing) { yy += typical; fitted.Add((new Vector2(last.min.X, yy), new Vector2(last.max.X, yy + rh), mm, 0)); }
             }
 
             // shared name column (like the match HUD: names right-aligned, strips start in one column)

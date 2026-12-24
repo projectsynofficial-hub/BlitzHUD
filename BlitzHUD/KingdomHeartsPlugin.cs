@@ -59,6 +59,9 @@ namespace KingdomHeartsPlugin
             TemplateLocation = Path.GetDirectoryName(pluginInterface.AssemblyLocation.FullName!) ?? "";
 
             var configuration = Pi.GetPluginConfig() as Settings ?? new Settings();
+            // the FFX map is only the default for new installs: settings saved before the map had styles keep the look they had
+            try { if (Pi.ConfigFile.Exists && !File.ReadAllText(Pi.ConfigFile.FullName).Contains("\"MinimapStyle\"")) configuration.MinimapStyle = 2; }
+            catch (System.Exception e) { Pl.Warning(e, "Couldn't check the saved map style"); }
             configuration.Initialize(Pi);
 
             Ui = new PluginUI(configuration);

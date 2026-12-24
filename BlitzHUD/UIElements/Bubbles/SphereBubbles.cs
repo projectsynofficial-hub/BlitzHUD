@@ -45,6 +45,7 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
 
         private IFontHandle? _regular, _italic;
         private float _fontPx;
+        private readonly Utilities.Steady _steady = new();   // keeps bubbles from shaking
 
         public SphereBubbles()
         {
@@ -365,12 +366,14 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
                                            ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing |
                                            ImGuiWindowFlags.NoBringToFrontOnFocus | ImGuiWindowFlags.NoNav;
             using var pad = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, Vector2.Zero);
-            if (!ImGui.Begin("##NovaSphereBubbles", flags)) { ImGui.End(); return; }
+            if (!ImGui.Begin("##BlitzSphereBubbles", flags)) { ImGui.End(); return; }
             var dl = ImGui.GetWindowDrawList();
+            var clock = Utilities.Steady.Now;
             foreach (var (pc, list, _) in draw.OrderByDescending(x => x.dist))   // nearest drawn last (on top)
             {
                 var world = pc.Position + new Vector3(0, Head(pc) + 0.12f + cfg.BubbleHeight, 0);
                 if (!KingdomHeartsPlugin.Gui.WorldToScreen(world, out var anchor)) continue;
+                anchor = _steady.Of(pc.GameObjectId, anchor, clock);
 
                 var y = anchor.Y;
                 for (var i = list.Count - 1; i >= 0; i--)   // newest at the bottom, older stacked above
