@@ -137,6 +137,12 @@ namespace KingdomHeartsPlugin.UIElements.Party
         private static List<(Vector2 min, Vector2 max, Member m, int slot)> Rows(AtkUnitBase* a, List<Member> members, out float scale)
         {
             scale = 0f;
+            // the game's own count of who's in the list: a row past it is left over from someone who's gone, whatever it still says.
+            // Each row also has the area that takes your clicks, which sits lower than the row itself
+            var list = (FFXIVClientStructs.FFXIV.Client.UI.AddonPartyList*)a;
+            var clicks = new Dictionary<nint, nint>();
+            for (var i = 0; i < Math.Clamp(list->MemberCount, 0, 8); i++) clicks[(nint)list->PartyMembers[i].PartyMemberComponent] = (nint)list->PartyMembers[i].Collision;
+            for (var i = 0; i < Math.Clamp(list->TrustCount, 0, 8); i++) clicks[(nint)list->TrustMembers[i].PartyMemberComponent] = (nint)list->TrustMembers[i].Collision;
             var rows = new List<(Vector2 min, Vector2 max, Member? m, int slot, string text)>();
             var m = &a->UldManager;
             for (var i = 0; i < m->NodeListCount; i++)
@@ -145,6 +151,8 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 if (n == null || (ushort)n->Type < 1000 || !ChainVisible(n)) continue;
                 var comp = ((AtkComponentNode*)n)->Component;
                 if (comp == null) continue;
+                nint click = 0;
+                if (clicks.Count > 0 && !clicks.TryGetValue((nint)comp, out click)) continue;
 
                 Member? who = null; int slot = 0; var rowText = "";
                 var cm = &comp->UldManager;
@@ -165,7 +173,15 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 var sc = ChainScale(n);
                 if (scale <= 0f) scale = sc;
                 var min = new Vector2(n->ScreenX, n->ScreenY);
-                rows.Add((min, min + new Vector2(n->Width * sc, n->Height * sc), who, slot, rowText));
+                var size = new Vector2(n->Width * sc, n->Height * sc);
+                // drawn in the middle of where it's clicked, so pointing at someone is pointing at them
+                var area = (AtkResNode*)click;
+                if (area != null && area->Height > 20 && area->Y > -40 && area->Y < 60)
+                {
+                    min.Y += (area->Y + (area->Height - 38f) / 2f) * sc;
+                    size.Y = area->Height * sc;
+                }
+                rows.Add((min, min + size, who, slot, rowText));
             }
             rows = rows.OrderBy(r => r.min.Y).ToList();
 
@@ -312,7 +328,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
             }
             // members the game's list has no row for right now (it drops people watching a cutscene): add them underneath
             var placed = new HashSet<string>(fitted.Select(r => r.m.Name));
-            var missing = members.Where(x => x.Name.Length > 0 && !placed.Contains(x.Name)).ToList();
+            var missing = members.Where(x => x.Cutscene && x.Name.Length > 0 && !placed.Contains(x.Name)).ToList();
             if (missing.Count > 0 && fitted.Count > 0)
             {
                 var last = fitted[^1];
