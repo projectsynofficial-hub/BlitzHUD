@@ -94,7 +94,9 @@ public class Configuration : IPluginConfiguration
     public int MaxLinesToRender = 10_000; // 1-10000
     public bool Use24HourClock;
 
-    public bool ShowEmotes = true;
+    // words turned into emojis: off unless asked for. Kept under a new name, because every older file has the old one saved as on
+    [Newtonsoft.Json.JsonProperty("WordEmotes")]
+    public bool ShowEmotes = false;
     public HashSet<string> BlockedEmotes = [];
 
     public bool FontsEnabled = true;

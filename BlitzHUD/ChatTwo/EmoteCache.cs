@@ -70,7 +70,6 @@ public static class EmoteCache
                     Cache.TryAdd(emote.Code, emote);
 
             var jsonString = await File.ReadAllTextAsync(Path.Combine(Plugin.Interface.AssemblyLocation.Directory!.FullName, "SharedEmoteList.json"));
-            Plugin.Log.Information(jsonString);
             foreach (var emote in JsonSerializer.Deserialize<Emote[]>(jsonString)!)
                 if (!NotWorking.Contains(emote.Code))
                     Cache.TryAdd(emote.Code, emote);

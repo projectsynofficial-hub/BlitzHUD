@@ -845,6 +845,11 @@ namespace KingdomHeartsPlugin
             var nc = Configuration.NovaChatEnabled;
             if (ImGui.Checkbox("Blitz Chat (replaces the game chat; takes effect after reloading the plugin)##CF", ref nc)) Configuration.NovaChatEnabled = nc;
             ImGui.TextWrapped("Blitz Chat settings: /blitzchat config   |   message history: /blitzchatlog");
+            if (KingdomHeartsPlugin.NovaChat is { } chat)
+            {
+                var em = global::ChatTwo.Plugin.Config.ShowEmotes;
+                if (ImGui.Checkbox("Turn some words into emojis (like Kappa)##CF", ref em)) chat.SetEmotes(em);
+            }
             ImGui.Separator();
             var bd = Configuration.ChatBackdropEnabled; if (ImGui.Checkbox("Underwater backdrop##CF", ref bd)) Configuration.ChatBackdropEnabled = bd;
             var bo = Configuration.ChatBackdropAlpha; if (ImGui.SliderFloat("Backdrop opacity##CF", ref bo, 0f, 1f)) Configuration.ChatBackdropAlpha = bo;

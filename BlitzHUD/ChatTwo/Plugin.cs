@@ -253,6 +253,14 @@ public sealed class Plugin : IDisposable  // Nova: hosted inside Blitz HUD, not 
         return new Configuration { OverrideStyle = true, ChosenStyle = global::KingdomHeartsPlugin.UIElements.Chat.NovaChatTheme.Name };
     }
 
+    /// <summary>Whether certain words in chat are shown as emojis.</summary>
+    public void SetEmotes(bool on)
+    {
+        Config.ShowEmotes = on;
+        SaveConfig();
+        if (on) Task.Run(EmoteCache.LoadData);
+    }
+
     public void SaveConfig()
     {
         Interface.ConfigDirectory.Create();
