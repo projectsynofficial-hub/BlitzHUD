@@ -306,8 +306,13 @@ namespace KingdomHeartsPlugin.UIElements.Party
             var first = rows[0];
             var fs = FontFor(MathF.Min(first.max.Y - first.min.Y, 46f), cfg);
             var header = AllianceLetters.Mine is char mine ? $"TEAM - ALLIANCE {mine}" : "TEAM";
-            Outlined(dl, new Vector2(first.min.X + 4, first.min.Y - fs * 1.2f), fs, Gold, header);
-            dl.AddLine(new Vector2(first.min.X + 4, first.min.Y - fs * .12f), new Vector2(first.min.X + 4 + TextW(header, fs) + 30, first.min.Y - fs * .12f), U(Royal), 2f);
+            var screen = ImGui.GetMainViewport();
+            float left = screen.Pos.X, right = screen.Pos.X + screen.Size.X;
+            Utilities.OverlayYield.UnderPortraits(dl, new Vector2(left, first.min.Y - fs * 2f), new Vector2(right, first.min.Y + 4), () =>
+            {
+                Outlined(dl, new Vector2(first.min.X + 4, first.min.Y - fs * 1.2f), fs, Gold, header);
+                dl.AddLine(new Vector2(first.min.X + 4, first.min.Y - fs * .12f), new Vector2(first.min.X + 4 + TextW(header, fs) + 30, first.min.Y - fs * .12f), U(Royal), 2f);
+            });
 
             // The game puts rows 40 px apart (at 100 % size). Going by that, and not by the gaps between the rows showing right now,
             // keeps everything the same size alone, in a small party, and while a duty is still loading people in.
@@ -341,7 +346,11 @@ namespace KingdomHeartsPlugin.UIElements.Party
             var h0 = fitted[0].max.Y - fitted[0].min.Y;
             var nameCol = fitted.Max(r => TextW(Shown(r.m.Name, cfg), NameSize(h0, cfg))) + 10f * (h0 / 44f);
             foreach (var (min, max, m, slot) in fitted)
-                DrawRow(dl, min, max, m, slot, m.EntityId == target, mouse.X >= min.X && mouse.X <= max.X && mouse.Y >= min.Y && mouse.Y <= max.Y, cfg, m.MaxHp / topHp, m.MaxMp / topMp, nameCol);
+            {
+                var over = (max.Y - min.Y) * .6f;     // a cast bar above it, the times under its effects
+                Utilities.OverlayYield.UnderPortraits(dl, new Vector2(left, min.Y - over), new Vector2(right, max.Y + over), () =>
+                    DrawRow(dl, min, max, m, slot, m.EntityId == target, mouse.X >= min.X && mouse.X <= max.X && mouse.Y >= min.Y && mouse.Y <= max.Y, cfg, m.MaxHp / topHp, m.MaxMp / topMp, nameCol));
+            }
         }
 
         /// <summary>First name only (Blitzball rosters use one name), unless turned off in settings.</summary>

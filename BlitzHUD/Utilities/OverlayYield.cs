@@ -46,10 +46,61 @@ namespace KingdomHeartsPlugin.Utilities
         /// The screen without the open menus, as rectangles to clip to. For big shapes: fading a long edge fades all of
         /// it, however little is covered, so those are cut out exactly where the menu is instead.
         /// </summary>
-        public static List<(Vector2 Min, Vector2 Max)> ClearRegions(Vector2 min, Vector2 max)
+        public static List<(Vector2 Min, Vector2 Max)> ClearRegions(Vector2 min, Vector2 max) => Without(MenuRects(), min, max);
+
+        // the party portraits as a duty begins, and the ones for a commendation at the end
+        private static readonly string[] Portraits = { "BannerParty", "BannerMIP" };
+        private static int _cardFrame = -1;
+        private static readonly List<Vector4> _cards = new();
+
+        /// <summary>Each portrait card (and the title over them) on screen right now, refreshed once per frame.</summary>
+        private static List<Vector4> CardRects()
+        {
+            var f = ImGui.GetFrameCount();
+            if (f == _cardFrame) return _cards;
+            _cardFrame = f;
+            _cards.Clear();
+            var screen = ImGui.GetMainViewport().Size;
+            foreach (var name in Portraits)
+            {
+                var u = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName(name, 1).Address;
+                if (u == null || !u->IsVisible || u->RootNode == null || u->UldManager.NodeList == null) continue;
+                for (var i = 0; i < u->UldManager.NodeListCount && _cards.Count < 24; i++)
+                {
+                    var n = u->UldManager.NodeList[i];
+                    // things you can see: pictures (2), text (3), frames (4), and whole cards and buttons (1000 up). Not the groups that hold them
+                    if (n == null || (ushort)n->Type is not (2 or 3 or 4 or >= 1000)) continue;
+                    var seen = true; var s = 1f;
+                    for (var p = n; p != null && seen; p = p->ParentNode) { seen = p->IsVisible() && p->Color.A > 0; s *= p->ScaleX; }
+                    float w = n->Width * s, h = n->Height * s;
+                    if (!seen || w < 24 || h < 12 || w > screen.X * .9f && h > screen.Y * .9f) continue;   // the last is only a dimmed screen
+                    _cards.Add(new Vector4(n->ScreenX, n->ScreenY, n->ScreenX + w, n->ScreenY + h));
+                }
+            }
+            return _cards;
+        }
+
+        /// <summary>
+        /// Draws something as if it were underneath the portraits: only where no card covers it. Ordinarily it's simply drawn.
+        /// The box is as much of the screen as the drawing could reach.
+        /// </summary>
+        public static void UnderPortraits(ImDrawListPtr dl, Vector2 min, Vector2 max, System.Action draw)
+        {
+            var cards = CardRects();
+            if (cards.Count == 0 || !Hits(cards, min, max)) { draw(); return; }
+            foreach (var (a, b) in Without(cards, min, max))
+            {
+                if (b.X - a.X < 1 || b.Y - a.Y < 1) continue;
+                dl.PushClipRect(a, b, true);
+                draw();
+                dl.PopClipRect();
+            }
+        }
+
+        private static List<(Vector2 Min, Vector2 Max)> Without(List<Vector4> rects, Vector2 min, Vector2 max)
         {
             var parts = new List<(Vector2 Min, Vector2 Max)> { (min, max) };
-            foreach (var m in MenuRects())
+            foreach (var m in rects)
             {
                 var next = new List<(Vector2 Min, Vector2 Max)>();
                 foreach (var (a, b) in parts)

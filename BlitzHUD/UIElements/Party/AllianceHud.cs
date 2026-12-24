@@ -120,17 +120,21 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 var title = letter is char l ? $"ALLIANCE {l}" : "ALLIANCE";
                 var fs = MathF.Max(11f, 13f * s);
                 var ty = min.Y - fs - 4 * s;
-                Outlined(dl, new Vector2(min.X + 2 * s, ty), fs, new Vector4(.97f, .97f, 1f, 1f), title);
-                dl.AddLine(new Vector2(min.X, min.Y - 2 * s), new Vector2(max.X, min.Y - 2 * s), U(Royal), 2f * s);
-
-                var target = KingdomHeartsPlugin.Tm.Target?.EntityId ?? 0;
-                for (var i = 0; i < cells.Count; i++)
+                var list = li;
+                Utilities.OverlayYield.UnderPortraits(dl, new Vector2(min.X - 12 * s, ty - 6 * s), max + new Vector2(12 * s), () =>
                 {
-                    var idx = li * 8 + i;
-                    if (idx >= gm->MainGroup.AllianceMembers.Length) break;
-                    var mem = gm->MainGroup.AllianceMembers[idx];
-                    DrawCell(dl, cells[i].min, cells[i].max, mem.EntityId, mem.ClassJob, mem.CurrentHP, mem.MaxHP, mem.EntityId != 0 && mem.EntityId == target, s);
-                }
+                    Outlined(dl, new Vector2(min.X + 2 * s, ty), fs, new Vector4(.97f, .97f, 1f, 1f), title);
+                    dl.AddLine(new Vector2(min.X, min.Y - 2 * s), new Vector2(max.X, min.Y - 2 * s), U(Royal), 2f * s);
+
+                    var target = KingdomHeartsPlugin.Tm.Target?.EntityId ?? 0;
+                    for (var i = 0; i < cells.Count; i++)
+                    {
+                        var idx = list * 8 + i;
+                        if (idx >= gm->MainGroup.AllianceMembers.Length) break;
+                        var mem = gm->MainGroup.AllianceMembers[idx];
+                        DrawCell(dl, cells[i].min, cells[i].max, mem.EntityId, mem.ClassJob, mem.CurrentHP, mem.MaxHP, mem.EntityId != 0 && mem.EntityId == target, s);
+                    }
+                });
             }
         }
 
