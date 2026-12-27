@@ -115,7 +115,8 @@ namespace KingdomHeartsPlugin.UIElements.Map
             if (_dots.Count > 0) TurnDots(me, nav, ref turn);
             _me = new Vector2(me.Position.X, me.Position.Z);
             foreach (var arrow in _arrows) Colour(arrow, me, turn);
-            FarQuests(turn);
+            if (nav != null) FarQuests(turn);
+            StoryQuests(turn, nav == null);
         }
 
         // ---------- reading the map ----------
@@ -171,8 +172,11 @@ namespace KingdomHeartsPlugin.UIElements.Map
             if (shown)
                 foreach (var s in MinimapPointerArt.SourcesOf(n))
                 {
-                    if (Ringed && _quests.Count > 0 && n->Width <= 64 && IconOf(s.File) is >= 71001 and <= 71999 and var number)
-                        _icons.Add(((nint)n, Place(n).At, (uint)number));
+                    if (Ringed && n->Width <= 64 && IconOf(s.File) is var number && (IsMain((uint)number) || (_quests.Count > 0 && number is >= 71001 and <= 71999)))
+                    {
+                        var put = Place(n); _clip ??= MapBox();
+                        _icons.Add(((nint)n, put.At, (uint)number, put.Scale));
+                    }
                     if (_questIcons.Count > 0 && s.File.StartsWith("ui/icon/"))
                         foreach (var o in _owners)   // a quest's icon: where its middle is
                             if (_questIcons.Contains(o) && !_questMarks.Exists(q => q.Node == o)) _questMarks.Add((o, Place(n).At));
@@ -342,7 +346,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             if (_exits.Count > 0 && Area is { } area) dl.PushClipRect(area.Min, area.Max, true);
             foreach (var (at, size) in _exits)
             {
-                if (_stand is { } st && Vector2.Distance(st.At, at) < size) continue;   // the pointer stands there instead
+                if ((_stand is { } st && Vector2.Distance(st.At, at) < size) || _stands.Exists(s => Vector2.Distance(s.At, at) < size)) continue;   // the pointer stands there instead
                 var start = dl.VtxBuffer.Size; var istart = dl.IdxBuffer.Size;
                 var a = new Vector2(MathF.Round(at.X - size / 2), MathF.Round(at.Y - size / 2));
                 dl.AddRectFilled(a, a + new Vector2(MathF.Max(5f, MathF.Round(size))), green);
@@ -557,7 +561,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
         private readonly HashSet<nint> _anyQuest = new();                        // any quest's icon
         private readonly List<(nint Node, Vector2 At)> _anyMarks = new();
 
-        private readonly List<(nint Node, Vector2 At, uint Icon)> _icons = new(); // every quest picture on the minimap, by the picture itself
+        private readonly List<(nint Node, Vector2 At, uint Icon, float Scale)> _icons = new(); // every quest picture on the minimap, by the picture itself
         private readonly List<(uint Icon, Vector2 At)> _rest = new();             // where quests other than the active one really are, taken or not
         private readonly List<(Vector2 At, float Turn, float Size)> _stands = new();
 
@@ -569,6 +573,53 @@ namespace KingdomHeartsPlugin.UIElements.Map
             return file.Length >= at + 6 && int.TryParse(file.AsSpan(at, 6), out var n) ? n : 0;
         }
 
+        /// <summary>
+        /// The story's own icons, the flaming ring: not taken yet, on it, ready to hand in, each of those locked, and with an arrow
+        /// on it for one in another area.
+        /// </summary>
+        internal static bool IsMain(uint icon) => icon is >= 71000 and <= 71019 or >= 70961 and <= 70964;
+
+        private readonly List<Vector2> _story = new();                            // where the story's quests are in this zone, taken or not
+
+        /// <summary>
+        /// The story's icon never shows on either map, whichever quest is the active one: a red pointer stands where it was. One the
+        /// game only slid along the minimap's edge just goes, since the arrow on the edge says the same.
+        /// </summary>
+        private void StoryQuests(float turn, bool big)
+        {
+            if (!Ringed || _icons.Count == 0) return;
+            var root = ((AtkUnitBase*)_addon)->RootNode;
+            var shift = root != null ? new Vector2(root->ScreenX - root->X, root->ScreenY - root->Y) + Scr.Off : Vector2.Zero;
+            foreach (var (node, at, icon, size) in _icons)
+            {
+                if (!IsMain(icon)) continue;
+                Faint((AtkResNode*)node);
+                var scale = size;
+                if (big)
+                {
+                    if (_clip is { } c && (at.X < c.Min.X || at.Y < c.Min.Y || at.X > c.Max.X || at.Y > c.Max.Y)) continue;   // scrolled out of the map
+                    Note($"story icon {icon} on the big map: hidden, pointer in its place");
+                }
+                else
+                {
+                    if (IsSign(icon) || _pin is not { } mine) continue;   // (the way to another area has its own pointer already)
+                    scale = mine.Scale;
+                    if (Area is { } area && Outside(at + shift, area, -4f * scale)) continue;
+                    var there = _story.Count == 0 || PerStep <= 0f;
+                    foreach (var q in _story) there |= Vector2.Distance(Turned(q - _me, turn) * PerStep, at - mine.At) < 14f * scale;
+                    Note($"story icon {icon} on the minimap: hidden{(there ? ", pointer in its place" : ", it was slid in from off the map")}");
+                    if (!there) continue;
+                }
+                var spot = at + shift;
+                if ((_stand is { } st && Vector2.Distance(st.At, spot) < 14f * scale) || _stands.Exists(s => Vector2.Distance(s.At, spot) < 14f * scale)) continue;
+                var d = _pin is { } me ? at - me.At : Vector2.Zero;   // facing away from you, toward it
+                var on = d.Length() > 10f ? MathF.Atan2(d.X, -d.Y) : 0f;
+                if (_ways.Exists(w => Apart(w.Turn, on) < 0.12f)) continue;   // the edge already points to it: one arrow, not two
+                _stands.Add((spot, on, 32f * scale));
+            }
+            if (_stands.Count > 0) _shownAt = Environment.TickCount64;
+        }
+
         private static bool IsSign(uint icon) => icon is >= 70961 and <= 70999;
 
         private void ReadQuests()
@@ -577,25 +628,33 @@ namespace KingdomHeartsPlugin.UIElements.Map
             var map = GameMap.Instance();
             if (map == null) return;
             if (Environment.TickCount64 - _activeAt > 500) { _activeAt = Environment.TickCount64; _active = Active(map); }
-            if (_active == "") return;
+            _story.Clear();
             var here = KingdomHeartsPlugin.Cs.TerritoryType; var floor = KingdomHeartsPlugin.Cs.MapId;
             foreach (ref var q in map->QuestMarkers)
             {
                 var spots = q.MarkerData.AsSpan();
                 if (spots.Length == 0) continue;
-                var it = NameOf(ref q) == _active;
+                var named = _active != "" && NameOf(ref q) == _active;
                 foreach (ref var d in spots)
                 {
                     if (d.IconId == 0) continue;
+                    var it = named || (_active == "" && IsMain(d.IconId));   // (none found in the duty list: the story's)
                     if (d.TerritoryTypeId != here || (d.MapId != 0 && d.MapId != floor)) { if (it && d.MapId != 0 && !_goals.Contains(d.MapId)) _goals.Add(d.MapId); continue; }
                     var at = new Vector2(d.Position.X, d.Position.Z);
-                    if (it) _quests.Add((d.IconId, at)); else { _others.Add(at); _rest.Add((d.IconId, at)); }
+                    if (IsMain(d.IconId)) _story.Add(at);
+                    if (it) _quests.Add((d.IconId, at)); else if (_active != "") { _others.Add(at); _rest.Add((d.IconId, at)); }
                 }
             }
+            var free = _active == "" && _quests.Count == 0 && _goals.Count == 0;   // on no quest at all: the next one of the story is the one to go to
             foreach (ref var q in map->UnacceptedQuestMarkers)
                 foreach (ref var d in q.MarkerData.AsSpan())
-                    if (d.IconId != 0 && d.TerritoryTypeId == here && (d.MapId == 0 || d.MapId == floor)) _rest.Add((d.IconId, new Vector2(d.Position.X, d.Position.Z)));
-            _elsewhere = _quests.Count == 0;
+                {
+                    if (d.IconId == 0 || d.TerritoryTypeId != here || (d.MapId != 0 && d.MapId != floor)) continue;
+                    var at = new Vector2(d.Position.X, d.Position.Z);
+                    if (IsMain(d.IconId)) _story.Add(at);
+                    if (free && IsMain(d.IconId)) _quests.Add((d.IconId, at)); else _rest.Add((d.IconId, at));
+                }
+            _elsewhere = _quests.Count == 0 && (_active != "" || _goals.Count > 0);
             if (!_elsewhere) return;
             _route = MapRoute.Toward(floor, _goals);
             if (MapRoute.Exits != null) Note($"{_active}: on map {string.Join(", ", _goals)}, from map {floor} by {_route.Count} exit(s)");
@@ -717,7 +776,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             // one pointer: the game's own arrow toward it shows as soon as it's past the round map's edge, which the square one reaches beyond
             _ways.Clear();
             // the active quest's icon never shows: the red pointer is on the edge toward it, or stands right where it is
-            foreach (var (node, at, icon) in _icons)
+            foreach (var (node, at, icon, _) in _icons)
             {
                 var d = at - pin.At;
                 var other = false;

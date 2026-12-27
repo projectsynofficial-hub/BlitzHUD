@@ -355,7 +355,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             _pointerArt.Dispose();
             _partyArt.Remove();
             _mapArt.Dispose();
-            _miniLooks.Squares = _bigLooks.Squares = _miniLooks.Ringed = false;
+            _miniLooks.Squares = _bigLooks.Squares = _miniLooks.Ringed = _bigLooks.Ringed = false;
             var mini = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName("_NaviMap", 1).Address;
             if (mini != null) { var mm = &mini->UldManager; for (var i = 0; i < mm->NodeListCount; i++) MiniCircles(mm->NodeList[i], false, null, 0); }
             if (mini != null) _miniCircles.Update(mini, false);
@@ -393,7 +393,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             var traced = _traced;
             _tinted = on || map;
             Light(((FFXIVClientStructs.FFXIV.Client.UI.Atk2DMap*)&((FFXIVClientStructs.FFXIV.Client.UI.AddonAreaMap*)a)->AreaMap)->PlayerCone, Cfg.MapLight);
-            _bigLooks.Squares = Look == 3;
+            _bigLooks.Squares = _bigLooks.Ringed = Look == 3;
             _bigLooks.Update(a, null, false, Cfg.MinimapStyle >= 2 && Cfg.MinimapFfxPointer);
             if (Look == 3 && traced) _bigGrid.Big((FFXIVClientStructs.FFXIV.Client.UI.AddonAreaMap*)a, (AtkImageNode*)_picture, _bigLooks.Covers); else _bigGrid.Off();
         }
