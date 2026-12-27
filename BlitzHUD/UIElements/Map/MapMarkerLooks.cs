@@ -90,7 +90,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             _ways.Clear(); _stand = null; _exits.Clear(); Covers.Clear();
             if (!arrows && !pointers && !Squares && _tinted.Count == 0 && _faint.Count == 0) { _show.Clear(); return; }
 
-            _dots.Clear(); _arrows.Clear(); _show.Clear(); _clip = null; _pin = null; _owners.Clear(); _markers.Clear(); _questIcons.Clear(); _questMarks.Clear(); _quests.Clear(); _signIcons.Clear(); _signs.Clear(); _anyQuest.Clear(); _anyMarks.Clear();
+            _dots.Clear(); _arrows.Clear(); _show.Clear(); _clip = null; _pin = null; _owners.Clear(); _markers.Clear(); _questIcons.Clear(); _questMarks.Clear(); _quests.Clear(); _signIcons.Clear(); _signs.Clear(); _anyQuest.Clear(); _anyMarks.Clear(); _icons.Clear(); _stands.Clear();
             if (Ringed && nav != null) ReadQuests();
             if (nav != null && arrows) ReadMarkers(nav);
             var m = &a->UldManager;
@@ -171,6 +171,8 @@ namespace KingdomHeartsPlugin.UIElements.Map
             if (shown)
                 foreach (var s in MinimapPointerArt.SourcesOf(n))
                 {
+                    if (Ringed && _quests.Count > 0 && n->Width <= 64 && IconOf(s.File) is >= 71001 and <= 71999 and var number)
+                        _icons.Add(((nint)n, Place(n).At, (uint)number));
                     if (_questIcons.Count > 0 && s.File.StartsWith("ui/icon/"))
                         foreach (var o in _owners)   // a quest's icon: where its middle is
                             if (_questIcons.Contains(o) && !_questMarks.Exists(q => q.Node == o)) _questMarks.Add((o, Place(n).At));
@@ -332,7 +334,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
         /// <summary>The party's pointers: the player's own pointer, smaller and without the ring.</summary>
         public void Draw()
         {
-            if (_show.Count + _ways.Count + _exits.Count + (_stand != null ? 1 : 0) == 0 || KingdomHeartsPlugin.Gui.GameUiHidden || Environment.TickCount64 - _shownAt > 100) return;   // the map stopped drawing
+            if (_show.Count + _ways.Count + _exits.Count + _stands.Count + (_stand != null ? 1 : 0) == 0 || KingdomHeartsPlugin.Gui.GameUiHidden || Environment.TickCount64 - _shownAt > 100) return;   // the map stopped drawing
             var dl = ImGui.GetBackgroundDrawList();
             var menu = MenuOpen();
             var col = ImGui.GetColorU32(new Vector4(Yellow / 255f, 1f));
@@ -352,6 +354,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             var ways = new List<(Vector2 At, float Turn, float Size)>();
             foreach (var w in _ways) ways.Add(w with { At = Area is { } edge ? OnEdge(w.At, edge.Min, edge.Max, AreaRound) : w.At });
             if (_stand is { } stand) ways.Add(stand);
+            ways.AddRange(_stands);
             foreach (var (at, turn, size) in ways)
             {
                 var start = dl.VtxBuffer.Size; var istart = dl.IdxBuffer.Size;
@@ -554,11 +557,23 @@ namespace KingdomHeartsPlugin.UIElements.Map
         private readonly HashSet<nint> _anyQuest = new();                        // any quest's icon
         private readonly List<(nint Node, Vector2 At)> _anyMarks = new();
 
+        private readonly List<(nint Node, Vector2 At, uint Icon)> _icons = new(); // every quest picture on the minimap, by the picture itself
+        private readonly List<(uint Icon, Vector2 At)> _rest = new();             // where quests other than the active one really are, taken or not
+        private readonly List<(Vector2 At, float Turn, float Size)> _stands = new();
+
+        /// <summary>An icon's number, from its picture's file.</summary>
+        private static int IconOf(string file)
+        {
+            if (!file.StartsWith("ui/icon/")) return 0;
+            var at = file.LastIndexOf('/') + 1;
+            return file.Length >= at + 6 && int.TryParse(file.AsSpan(at, 6), out var n) ? n : 0;
+        }
+
         private static bool IsSign(uint icon) => icon is >= 70961 and <= 70999;
 
         private void ReadQuests()
         {
-            _pointed.Clear(); _others.Clear(); _goals.Clear(); _route = new(); _elsewhere = false;
+            _pointed.Clear(); _others.Clear(); _rest.Clear(); _goals.Clear(); _route = new(); _elsewhere = false;
             var map = GameMap.Instance();
             if (map == null) return;
             if (Environment.TickCount64 - _activeAt > 500) { _activeAt = Environment.TickCount64; _active = Active(map); }
@@ -574,9 +589,12 @@ namespace KingdomHeartsPlugin.UIElements.Map
                     if (d.IconId == 0) continue;
                     if (d.TerritoryTypeId != here || (d.MapId != 0 && d.MapId != floor)) { if (it && d.MapId != 0 && !_goals.Contains(d.MapId)) _goals.Add(d.MapId); continue; }
                     var at = new Vector2(d.Position.X, d.Position.Z);
-                    if (it) _quests.Add((d.IconId, at)); else _others.Add(at);
+                    if (it) _quests.Add((d.IconId, at)); else { _others.Add(at); _rest.Add((d.IconId, at)); }
                 }
             }
+            foreach (ref var q in map->UnacceptedQuestMarkers)
+                foreach (ref var d in q.MarkerData.AsSpan())
+                    if (d.IconId != 0 && d.TerritoryTypeId == here && (d.MapId == 0 || d.MapId == floor)) _rest.Add((d.IconId, new Vector2(d.Position.X, d.Position.Z)));
             _elsewhere = _quests.Count == 0;
             if (!_elsewhere) return;
             _route = MapRoute.Toward(floor, _goals);
@@ -695,12 +713,32 @@ namespace KingdomHeartsPlugin.UIElements.Map
             foreach (var q in _quests) if (Vector2.Distance(q.At, _me) < Vector2.Distance(near, _me)) near = q.At;
             var real = Turned(near - _me, turn) * PerStep;
             _far = Outside(pin.At + shift + real, area, slack);
-            if (!_far) return;
-            Way(pin.At + real, pin);
-            foreach (var (node, at) in _questMarks)
+            if (real.Length() > 10f) _standTurn = MathF.Atan2(real.X, -real.Y);
+            // one pointer: the game's own arrow toward it shows as soon as it's past the round map's edge, which the square one reaches beyond
+            _ways.Clear();
+            // the active quest's icon never shows: the red pointer is on the edge toward it, or stands right where it is
+            foreach (var (node, at, icon) in _icons)
             {
                 var d = at - pin.At;
-                if (Same(real, d) && !Taken(d, turn)) FaintAll((AtkResNode*)node, 0);
+                var other = false;
+                foreach (var q in _rest) other |= q.Icon == icon && Vector2.Distance(Turned(q.At - _me, turn) * PerStep, d) < 10f * pin.Scale;
+                var its = false; var there = false;
+                foreach (var q in _quests)
+                {
+                    var spot = Turned(q.At - _me, turn) * PerStep;
+                    var close = Vector2.Distance(spot, d) < 12f * pin.Scale;
+                    there |= close; its |= close || q.Icon == icon || (Same(spot, d) && d.Length() < spot.Length());
+                }
+                Note($"quest icon {icon} on the minimap: {(other ? "another quest's, stays" : !its ? "not the active quest's, stays" : there ? "the active quest's, hidden" : "the active quest's, slid in from off the map, hidden")}");
+                if (other || !its) continue;
+                Faint((AtkResNode*)node);
+                if (!_far && there) _stands.Add((at + shift, d.Length() > 10f ? MathF.Atan2(d.X, -d.Y) : _standTurn, 32f * pin.Scale));
+            }
+            if (_far) Way(pin.At + real, pin);
+            else
+            {
+                if (_stands.Count == 0) _stands.Add((pin.At + real + shift, _standTurn, 32f * pin.Scale));
+                _shownAt = Environment.TickCount64;
             }
         }
 

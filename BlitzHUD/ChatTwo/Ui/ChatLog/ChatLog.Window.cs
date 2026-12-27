@@ -318,6 +318,38 @@ public partial class ChatLog : Window, IChatWindow
     private bool BattleSpot;
     private bool BattleSized;
     private Vector2 BeforePos, BeforeSize;
+    private int LeftThere;
+
+    // where it goes back to, kept on disk too: reloading or closing the game in the middle of a battle used to lose it
+    private static string HomeFile => Path.Combine(global::KingdomHeartsPlugin.KingdomHeartsPlugin.Pi.GetPluginConfigDirectory(), "chat-place.txt");
+
+    private static (Vector2 Pos, Vector2 Size)? Home()
+    {
+        try
+        {
+            if (!File.Exists(HomeFile)) return null;
+            var n = File.ReadAllText(HomeFile).Split(' ').Select(x => float.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            var screen = ImGui.GetMainViewport();
+            var at = new Vector2(n[0], n[1]);
+            if (n[2] < 80 || n[3] < 60 || at.X > screen.Pos.X + screen.Size.X - 40 || at.Y > screen.Pos.Y + screen.Size.Y - 40 || at.X + n[2] < screen.Pos.X + 40 || at.Y < screen.Pos.Y - 20) return null;
+            return (at, new Vector2(n[2], n[3]));
+        }
+        catch { return null; }
+    }
+
+    private bool AtBattleSpot()
+    {
+        var (pos, size) = global::KingdomHeartsPlugin.Utilities.BattleSignal.ChatSpot(LastWindowSize);
+        return Vector2.Distance(pos, LastWindowPos) < 3f && Vector2.Distance(size, LastWindowSize) < 3f;
+    }
+
+    private void Put(Vector2 pos, Vector2 size)
+    {
+        Position = pos;
+        Size = size / ImGuiHelpers.GlobalScale;
+        SizeCondition = ImGuiCond.Always;
+        BattleSized = true;
+    }
 
     private void MoveForBattle()
     {
@@ -325,26 +357,43 @@ public partial class ChatLog : Window, IChatWindow
         if (on != BattleSpot && LastWindowSize.X > 1)
         {
             BattleSpot = on;
+            LeftThere = 0;
             if (on)
             {
-                (BeforePos, BeforeSize) = (LastWindowPos, LastWindowSize);
+                // already there: it was left in the middle of a battle, so that isn't where it belongs
+                if (AtBattleSpot()) (BeforePos, BeforeSize) = Home() ?? Usual();
+                else
+                {
+                    (BeforePos, BeforeSize) = (LastWindowPos, LastWindowSize);
+                    try { File.WriteAllText(HomeFile, FormattableString.Invariant($"{BeforePos.X} {BeforePos.Y} {BeforeSize.X} {BeforeSize.Y}")); } catch { /* it's still remembered until the plugin stops */ }
+                }
                 var (pos, size) = global::KingdomHeartsPlugin.Utilities.BattleSignal.ChatSpot(LastWindowSize);
-                Position = pos;
-                Size = size / ImGuiHelpers.GlobalScale;
+                Put(pos, size);
             }
-            else
-            {
-                Position = BeforePos;
-                Size = BeforeSize / ImGuiHelpers.GlobalScale;
-            }
-            SizeCondition = ImGuiCond.Always;
-            BattleSized = true;
+            else Put(BeforePos, BeforeSize);
         }
         else if (BattleSized)
         {
             SizeCondition = ImGuiCond.FirstUseEver;    // moved once; after that you can drag it as usual
             BattleSized = false;
         }
+        // no battle, and it's exactly where battles put it: it got left behind
+        else if (!on && LastWindowSize.X > 1 && AtBattleSpot() && !ImGui.IsMouseDown(ImGuiMouseButton.Left))
+        {
+            if (++LeftThere < 20) return;
+            LeftThere = 0;
+            var (pos, size) = Home() ?? Usual();
+            Put(pos, size);
+        }
+        else LeftThere = 0;
+    }
+
+    /// <summary>Bottom left, for when nothing's known about where it was.</summary>
+    private static (Vector2 Pos, Vector2 Size) Usual()
+    {
+        var v = ImGui.GetMainViewport();
+        var size = new Vector2(Math.Min(552f, v.Size.X * 0.4f), Math.Min(280f, v.Size.Y * 0.35f));
+        return (v.Pos + new Vector2(24f, v.Size.Y - size.Y - 60f), size);
     }
 
     public override void PreDraw()
