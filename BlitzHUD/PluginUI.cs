@@ -127,10 +127,12 @@ namespace KingdomHeartsPlugin
             _chatFrame.Draw();
             DrawMainWindow();
             _clock.DrawWindow();
+            try { Yielding(() => _mail.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Mail notice draw failed"); }
             DrawSettingsWindow();
         }
 
         private readonly global::KingdomHeartsPlugin.UIElements.Clock.ClockWidget _clock = new();
+        private readonly global::KingdomHeartsPlugin.UIElements.Clock.MailNotice _mail = new();
         private readonly global::KingdomHeartsPlugin.UIElements.Chat.ChatFrame _chatFrame = new();
         private readonly global::KingdomHeartsPlugin.UIElements.Bubbles.SphereBubbles _bubbles = new();
         private readonly global::KingdomHeartsPlugin.UIElements.Tracker.QuestTracker _tracker = new();
@@ -910,6 +912,23 @@ namespace KingdomHeartsPlugin
             if (ImGui.InputFloat("Y Position##Clock", ref clockY, 1, 25)) Configuration.ClockY = clockY;
             if (ImGui.Button("Reset position##Clock")) { Configuration.ClockX = -1; Configuration.ClockY = -1; }
             ImGui.TextWrapped("Position is in screen pixels from the top-left corner. Click the clock in game to show all three times.");
+
+            ImGui.Spacing(); ImGui.Separator(); ImGui.Spacing();
+            var mail = Configuration.MailEnabled;
+            if (ImGui.Checkbox("New mail##Mail", ref mail)) Configuration.MailEnabled = mail;
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("A letter with how many you haven't read. It's only there while you have some.");
+            if (mail)
+            {
+                var show = global::KingdomHeartsPlugin.UIElements.Clock.MailNotice.Preview;
+                if (ImGui.Checkbox("Show it now##Mail", ref show)) global::KingdomHeartsPlugin.UIElements.Clock.MailNotice.Preview = show;
+                var mailScale = Configuration.MailScale;
+                if (ImGui.DragFloat("Scale##Mail", ref mailScale, 0.01f, 0.5f, 3f)) Configuration.MailScale = Math.Clamp(mailScale, 0.5f, 3f);
+                var mailX = Configuration.MailX;
+                if (ImGui.InputFloat("X Position##Mail", ref mailX, 1, 25)) Configuration.MailX = mailX;
+                var mailY = Configuration.MailY;
+                if (ImGui.InputFloat("Y Position##Mail", ref mailY, 1, 25)) Configuration.MailY = mailY;
+                if (ImGui.Button("Reset position##Mail")) { Configuration.MailX = -1; Configuration.MailY = -1; }
+            }
 
             ImGui.EndTabItem();
         }

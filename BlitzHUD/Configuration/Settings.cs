@@ -94,6 +94,11 @@ namespace KingdomHeartsPlugin.Configuration
         public float ClockX { get; set; } = -1f;
         public float ClockY { get; set; } = -1f;
 
+        public bool MailEnabled { get; set; } = true;   // the letter that shows while you have unread mail
+        public float MailScale { get; set; } = 1f;
+        public float MailX { get; set; } = -1f;          // -1: by the clock, or the minimap without one
+        public float MailY { get; set; } = -1f;
+
         #endregion
 
         #region Chat Frame
