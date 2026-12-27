@@ -51,8 +51,8 @@ namespace KingdomHeartsPlugin.UIElements.Command
                 if (n == null || n == unit->RootNode) continue;
                 if (n->Type != NodeType.Text && n->Type != NodeType.Image && (int)n->Type < 1000) continue;
                 var sc = 1f; for (var p = n; p != null; p = p->ParentNode) sc *= p->ScaleX;
-                var x0 = n->ScreenX; var x1 = x0 + n->Width * sc;
-                var y0 = n->ScreenY; var y1 = y0 + n->Height * sc;
+                var x0 = Scr.At(n).X; var x1 = x0 + n->Width * sc;
+                var y0 = Scr.At(n).Y; var y1 = y0 + n->Height * sc;
                 if (n->Width == 0 || x1 > smin.X + 1 || x0 < smin.X - 40 * sc - 30) continue;   // only things left of the first slot
                 if (y1 < smin.Y - 4 || y0 > smax.Y + 4) continue;
                 if (!_hidden.ContainsKey((nint)n)) _hidden[(nint)n] = n->Color.A;
@@ -111,7 +111,7 @@ namespace KingdomHeartsPlugin.UIElements.Command
                 var n = (AtkResNode*)slot.ComponentDragDrop->OwnerNode;
                 if (n == null || !n->IsVisible()) continue;
                 var sc = 1f; for (var p = n; p != null; p = p->ParentNode) sc *= p->ScaleX;
-                var a = new Vector2(n->ScreenX, n->ScreenY); var b = a + new Vector2(n->Width * sc, n->Height * sc);
+                var a = Scr.At(n); var b = a + new Vector2(n->Width * sc, n->Height * sc);
                 min = Vector2.Min(min, a); max = Vector2.Max(max, b); any = true;
             }
             return any && max.X > min.X;
@@ -348,7 +348,7 @@ namespace KingdomHeartsPlugin.UIElements.Command
                 float y, next;
                 if (unit->RootNode != null && SlotBounds(unit, out var mn, out var mx))
                 {
-                    var offTop = mn.Y - unit->RootNode->ScreenY; var offBottom = mx.Y - unit->RootNode->ScreenY;
+                    var offTop = mn.Y - Scr.At(unit->RootNode).Y; var offBottom = mx.Y - Scr.At(unit->RootNode).Y;
                     y = cursor + pad - offTop;
                     next = y + offBottom + pad + cfg.HotbarStackGap;
                 }

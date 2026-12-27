@@ -50,7 +50,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 var s = ChainScale(n);
                 var w = n->Width * s; var h = n->Height * s;
                 if (w < 30 || h < 12 || w > 400 || h > 90) continue;
-                var p = new Vector2(n->ScreenX, n->ScreenY);
+                var p = Utilities.Scr.At(n);
                 found.Add((p, p + new Vector2(w, h)));
             }
             if (found.Count == 0) return found;

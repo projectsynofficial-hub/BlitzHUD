@@ -61,9 +61,12 @@ namespace KingdomHeartsPlugin.UIElements.Map
         }
 
         /// <summary>Our own is drawn in its place. (Not quite 0, or it couldn't be found again.)</summary>
-        private void Faint(AtkResNode* n) { n->Color.A = 1; n->Alpha_2 = 0; _faint.Add((nint)n); }
-        private void Unfaint(AtkResNode* n) { if (_faint.Remove((nint)n)) { n->Color.A = 255; n->Alpha_2 = 255; } }
-        private readonly HashSet<nint> _faint = new();
+        private void Faint(AtkResNode* n) { _faint[(nint)n] = Alpha(n); n->Color.A = 1; n->Alpha_2 = 0; }
+        private void Unfaint(AtkResNode* n) { if (_faint.Remove((nint)n, out var was)) { n->Color.A = was; n->Alpha_2 = was; } }
+        private readonly Dictionary<nint, byte> _faint = new();
+
+        /// <summary>How solid the game has it, whatever we've done to it.</summary>
+        private byte Alpha(AtkResNode* n) => n->Color.A == 1 && _faint.TryGetValue((nint)n, out var was) ? was : n->Color.A;
 
         /// <summary>The icons and names on the map right now, on screen: the grid leaves them clear.</summary>
         public readonly List<MapGrid.Cover> Covers = new();
@@ -87,7 +90,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             _ways.Clear(); _stand = null; _exits.Clear(); Covers.Clear();
             if (!arrows && !pointers && !Squares && _tinted.Count == 0 && _faint.Count == 0) { _show.Clear(); return; }
 
-            _dots.Clear(); _arrows.Clear(); _show.Clear(); _clip = null; _pin = null; _owners.Clear(); _markers.Clear(); _questIcons.Clear(); _questMarks.Clear(); _quests.Clear();
+            _dots.Clear(); _arrows.Clear(); _show.Clear(); _clip = null; _pin = null; _owners.Clear(); _markers.Clear(); _questIcons.Clear(); _questMarks.Clear(); _quests.Clear(); _signIcons.Clear(); _signs.Clear(); _anyQuest.Clear(); _anyMarks.Clear();
             if (Ringed && nav != null) ReadQuests();
             if (nav != null && arrows) ReadMarkers(nav);
             var m = &a->UldManager;
@@ -95,14 +98,14 @@ namespace KingdomHeartsPlugin.UIElements.Map
 
             if (Covers.Count > 0 && a->RootNode != null)
             {
-                var by = new Vector2(a->RootNode->ScreenX - a->RootNode->X, a->RootNode->ScreenY - a->RootNode->Y);
+                var by = new Vector2(a->RootNode->ScreenX - a->RootNode->X, a->RootNode->ScreenY - a->RootNode->Y) + Scr.Off;
                 for (var i = 0; i < Covers.Count; i++) Covers[i] = Covers[i] with { Min = Covers[i].Min + by, Max = Covers[i].Max + by };
             }
             if (_exits.Count > 0)
             {
                 _shownAt = Environment.TickCount64;
                 var root = a->RootNode;
-                var shift = root != null ? new Vector2(root->ScreenX - root->X, root->ScreenY - root->Y) : Vector2.Zero;
+                var shift = root != null ? new Vector2(root->ScreenX - root->X, root->ScreenY - root->Y) + Scr.Off : Vector2.Zero;
                 for (var i = 0; i < _exits.Count; i++) _exits[i] = (_exits[i].At + shift, _exits[i].Size);
             }
 
@@ -134,6 +137,9 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 _markers[(nint)k.ComponentNode] = fates.Contains(k.IconId) || (k.SecondaryIconId != 0 && fates.Contains(k.SecondaryIconId)) ? Kind.Fate
                     : Kind.None;
                 if (Ringed && (IsQuest(k.IconId) || IsQuest(k.SecondaryIconId))) _questIcons.Add((nint)k.ComponentNode);
+                if (!Ringed) continue;
+                if (IsSign(k.IconId) || IsSign(k.SecondaryIconId)) _signIcons.Add((nint)k.ComponentNode);
+                else if (k.IconId is >= 71001 and <= 71999) _anyQuest.Add((nint)k.ComponentNode);
             }
         }
 
@@ -161,13 +167,19 @@ namespace KingdomHeartsPlugin.UIElements.Map
 
         private void Picture(AtkResNode* n, bool shown, Kind kind, bool arrows, bool pointers)
         {
-            var arrow = false; var exit = false;
+            var arrow = false; var exit = false; var gone = false;
             if (shown)
                 foreach (var s in MinimapPointerArt.SourcesOf(n))
                 {
                     if (_questIcons.Count > 0 && s.File.StartsWith("ui/icon/"))
                         foreach (var o in _owners)   // a quest's icon: where its middle is
                             if (_questIcons.Contains(o) && !_questMarks.Exists(q => q.Node == o)) _questMarks.Add((o, Place(n).At));
+                    if (_signIcons.Count > 0 && s.File.StartsWith("ui/icon/"))
+                        foreach (var o in _owners)   // a "your quest is this way" sign
+                            if (_signIcons.Contains(o) && !_signs.Exists(q => q.Node == o)) _signs.Add((o, Place(n).At));
+                    if (_anyQuest.Count > 0 && n->Width <= 64 && s.File.StartsWith("ui/icon/"))
+                        foreach (var o in _owners)
+                            if (_anyQuest.Contains(o) && !_anyMarks.Exists(q => q.Node == o)) _anyMarks.Add((o, Place(n).At));
                     if (Squares && n->Width <= 64 && n->Color.A > 30 && !IsExit(s.File))
                     {
                         if (s.File.EndsWith("/060443.tex") || s.File.EndsWith("/060443_hr1.tex")) Clear(n, 0.47f, true);   // your pointer: the lines run through its ring
@@ -188,8 +200,11 @@ namespace KingdomHeartsPlugin.UIElements.Map
                         if (!pointers) continue;
                         if (!MinimapPointerArt.IsOurs(s) || !s.Disk.Replace('\\', '/').Contains("/clear/", StringComparison.OrdinalIgnoreCase)) SawPlainDot = true;   // still its own picture (until the next zone, or without Penumbra): ours goes on top all the same
                         var box = _owners.Count > 1 ? ((AtkResNode*)_owners[^1])->Color.A : 255;
-                        _dots.Add(Place(n) with { Alpha = n->Color.A * box / 255 });
+                        _dots.Add(Place(n) with { Alpha = Alpha(n) * box / 255 });
                         _clip ??= MapBox();
+                        // never the game's own dot, whether or not its picture has been swapped yet: a texture already loaded keeps
+                        // showing until the next zone, and that's the faded blue diamond that kept coming back
+                        gone = true; Faint(n);
                     }
                     else if (arrows && s.File.Contains("navimap") && Cell(s) is >= 0 and var cell)
                     {
@@ -201,7 +216,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 }
             // the game reuses these pictures for other markers: anything that stopped being ours goes back at once
             if (!arrow && _tinted.Remove((nint)n)) Tint(n, null, default);
-            if (!arrow && !exit) Unfaint(n);
+            if (!arrow && !exit && !gone) Unfaint(n);
         }
 
         /// <summary>The visible part of the map the dots sit on: the smallest big box around them.</summary>
@@ -398,7 +413,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             _whose.Clear();
             _shownAt = Environment.TickCount64;
             var root = ((AtkUnitBase*)_addon)->RootNode;   // from the map window's own numbers to the screen
-            var shift = root != null ? new Vector2(root->ScreenX - root->X, root->ScreenY - root->Y) : Vector2.Zero;
+            var shift = root != null ? new Vector2(root->ScreenX - root->X, root->ScreenY - root->Y) + Scr.Off : Vector2.Zero;
             for (var i = 0; i < _dots.Count; i++)
             {
                 var it = pick?[i];
@@ -509,7 +524,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
         private void Way(Vector2 at, Spot pin)
         {
             var root = ((AtkUnitBase*)_addon)->RootNode;
-            var shift = root != null ? new Vector2(root->ScreenX - root->X, root->ScreenY - root->Y) : Vector2.Zero;
+            var shift = root != null ? new Vector2(root->ScreenX - root->X, root->ScreenY - root->Y) + Scr.Off : Vector2.Zero;
             var d = at - pin.At;
             var on = MathF.Atan2(d.X, -d.Y);
             foreach (var w in _ways) if (Apart(w.Turn, on) < 0.06f) return;
@@ -534,6 +549,12 @@ namespace KingdomHeartsPlugin.UIElements.Map
         private readonly List<(nint Node, Vector2 At)> _questMarks = new();      // and where those show
         private readonly List<Vector2> _pointed = new();                         // the ways the game's own quest arrows point
         private bool _far;
+        private readonly HashSet<nint> _signIcons = new();                       // the game's "a quest of yours is this way" signs, at ways out
+        private readonly List<(nint Node, Vector2 At)> _signs = new();
+        private readonly HashSet<nint> _anyQuest = new();                        // any quest's icon
+        private readonly List<(nint Node, Vector2 At)> _anyMarks = new();
+
+        private static bool IsSign(uint icon) => icon is >= 70961 and <= 70999;
 
         private void ReadQuests()
         {
@@ -618,8 +639,33 @@ namespace KingdomHeartsPlugin.UIElements.Map
         {
             if (!Ringed || _pin is not { } pin || Area is not { } area) { _far = false; return; }
             var root = ((AtkUnitBase*)_addon)->RootNode;
-            var shift = root != null ? new Vector2(root->ScreenX - root->X, root->ScreenY - root->Y) : Vector2.Zero;
+            var shift = root != null ? new Vector2(root->ScreenX - root->X, root->ScreenY - root->Y) + Scr.Off : Vector2.Zero;
             var slack = _far ? -4f : 0f;   // (so one right on the edge doesn't flicker)
+            Clamped(turn, pin, shift, area);
+            // the game's own signs for quests in other areas never show: there's one red arrow, and when the quest you're on (or, with
+            // none in this area, any of them) is that way it stands exactly where the sign was
+            var signs = _signs.Count;
+            foreach (var (node, _) in _signs) FaintAll((AtkResNode*)node, 0);
+            if (signs > 0 && _quests.Count == 0)
+            {
+                var pick = _signs[0].At;
+                Vector2? exitAt = null;
+                if (_route.Count > 0 && PerStep > 0f)
+                {
+                    var exit = _route[0];
+                    foreach (var e in _route) if (Vector2.Distance(e, _me) < Vector2.Distance(exit, _me)) exit = e;
+                    exitAt = pin.At + Turned(exit - _me, turn) * PerStep;
+                }
+                // by direction as well as place, since the game slides the ones that are too far along its edge
+                float Fit(Vector2 at) => exitAt is { } want ? Same(want - pin.At, at - pin.At) ? 0f : Vector2.Distance(want, at) : Vector2.Distance(at, pin.At);
+                foreach (var (_, at) in _signs) if (Fit(at) < Fit(pick)) pick = at;
+                var d = pick - pin.At;
+                _far = Outside(pick + shift, area, -10f * pin.Scale);
+                if (d.Length() > 10f) _standTurn = MathF.Atan2(d.X, -d.Y);
+                if (_far) Way(pick, pin);
+                else { _stand = (pick + shift, _standTurn, 32f * pin.Scale); _shownAt = Environment.TickCount64; }
+                return;
+            }
             if (_elsewhere && _route.Count > 0 && PerStep > 0f)
             {
                 // the exit to take, on every map along the way
@@ -656,6 +702,31 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 var d = at - pin.At;
                 if (Same(real, d) && !Taken(d, turn)) FaintAll((AtkResNode*)node, 0);
             }
+        }
+
+        /// <summary>
+        /// Quest icons the game has slid along the map's edge, for places that aren't on it: those go. One that's really there, close
+        /// to the edge, stays.
+        /// </summary>
+        private void Clamped(float turn, Spot pin, Vector2 shift, (Vector2 Min, Vector2 Max) area)
+        {
+            if (PerStep <= 0f) return;
+            foreach (var (node, at) in _anyMarks)
+            {
+                if (!Outside(at + shift, area, -16f * pin.Scale)) continue;
+                var there = false;
+                foreach (var q in _quests) there |= Vector2.Distance(pin.At + Turned(q.At - _me, turn) * PerStep, at) < 8f * pin.Scale;
+                foreach (var q in _others) there |= Vector2.Distance(pin.At + Turned(q - _me, turn) * PerStep, at) < 8f * pin.Scale;
+                if (!there && Known(at, pin, turn)) FaintAll((AtkResNode*)node, 0);
+            }
+        }
+
+        /// <summary>It's one of yours, off the map that way. (Quests nobody's given you yet have icons too, and are always where they show.)</summary>
+        private bool Known(Vector2 at, Spot pin, float turn)
+        {
+            foreach (var q in _quests) if (Same(Turned(q.At - _me, turn), at - pin.At)) return true;
+            foreach (var q in _others) if (Same(Turned(q - _me, turn), at - pin.At)) return true;
+            return false;
         }
 
         private static bool Same(Vector2 a, Vector2 b) => a.Length() > 6f && b.Length() > 6f && Apart(MathF.Atan2(a.Y, a.X), MathF.Atan2(b.Y, b.X)) < 0.12f;

@@ -45,10 +45,11 @@ namespace KingdomHeartsPlugin.UIElements.ParameterResource
             var maxLength = 1;
             var lengthRate = 1f;
 
-            if (player.MaxMp > 0)
+            var sheet = RpStats.Of(player) is { HasMp: true } s ? s : (RpStats.Sheet?)null;
+            Whole = sheet != null;
+            if (sheet != null || player.MaxMp > 0)
             {
-                ResourceValue = player.CurrentMp;
-                ResourceMax = player.MaxMp;
+                (ResourceValue, ResourceMax) = sheet is { } rp ? ((uint)rp.Mp, (uint)rp.MaxMp) : (player.CurrentMp, player.MaxMp);
                 ResourceType = Resource.Mp;
 
                 minLength = KingdomHeartsPlugin.Ui.Configuration.MinimumMpLength;
@@ -105,13 +106,14 @@ namespace KingdomHeartsPlugin.UIElements.ParameterResource
             ImageDrawing.DrawImageRotated(drawList, _barEdgeTexture, new Vector2(basePosition.X + 74, basePosition.Y + 16), new Vector2(_barEdgeTexture.GetWrapOrEmpty().Width, _barEdgeTexture.GetWrapOrEmpty().Height), (float)Math.PI);
 
             if (KingdomHeartsPlugin.Ui.Configuration.ShowResourceVal)
-                ImGuiAdditions.TextShadowedDrawList(drawList, KingdomHeartsPlugin.Ui.Configuration.ResourceTextSize, $"{StringFormatting.FormatDigits(KingdomHeartsPlugin.Ui.Configuration.TruncateMp && ResourceType == Resource.Mp ? ResourceValue / 100 : ResourceValue, KingdomHeartsPlugin.Ui.Configuration.ResourceTextStyle)}", ImGui.GetItemRectMin() + basePosition * KingdomHeartsPlugin.Ui.Configuration.Scale + textPosition, new Vector4(255 / 255f, 255 / 255f, 255 / 255f, 1f), new Vector4(0 / 255f, 0 / 255f, 0 / 255f, 0.25f), 3, (TextAlignment)KingdomHeartsPlugin.Ui.Configuration.ResourceTextAlignment);
+                ImGuiAdditions.TextShadowedDrawList(drawList, KingdomHeartsPlugin.Ui.Configuration.ResourceTextSize, $"{StringFormatting.FormatDigits(KingdomHeartsPlugin.Ui.Configuration.TruncateMp && !Whole && ResourceType == Resource.Mp ? ResourceValue / 100 : ResourceValue, KingdomHeartsPlugin.Ui.Configuration.ResourceTextStyle)}", ImGui.GetItemRectMin() + basePosition * KingdomHeartsPlugin.Ui.Configuration.Scale + textPosition, new Vector4(255 / 255f, 255 / 255f, 255 / 255f, 1f), new Vector4(0 / 255f, 0 / 255f, 0 / 255f, 0.25f), 3, (TextAlignment)KingdomHeartsPlugin.Ui.Configuration.ResourceTextAlignment);
          }
 
         public void Dispose()
         {
         }
 
+        private bool Whole { get; set; }       // a Commsphere profile's MP: shown as it is
         private uint ResourceValue { get; set; }
         private Resource ResourceType { get; set; }
         private uint ResourceMax { get; set; }

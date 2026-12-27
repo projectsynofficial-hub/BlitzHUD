@@ -307,13 +307,16 @@ namespace KingdomHeartsPlugin.UIElements.Command
         {
             if (hard is not ICharacter t || t.MaxHp == 0 || t.CurrentHp == 0) { _lastTarget = 0; _trail = 0; return; }
             uint max = t.MaxHp, cur = Math.Min(t.CurrentHp, max);
+            // somebody In Character, while you are: what their Commsphere profile says
+            var sheet = Utilities.RpStats.Of(t);
+            if (sheet is { HasHp: true } rp) (max, cur) = ((uint)rp.MaxHp, (uint)Math.Clamp(rp.Hp, 0, rp.MaxHp));
             var hp = (float)((double)cur / max);
             if (_lastTarget != t.GameObjectId || hp >= _trail) _trail = hp;
             else _trail = Math.Max(hp, _trail - Math.Max(0, ImGui.GetIO().DeltaTime) * .22f);
             _lastTarget = t.GameObjectId;
             var n = Cfg.AdaptiveStocks ? Math.Clamp((int)Math.Ceiling(max / (double)Math.Clamp(Cfg.HpPerStock, 1000, 100000000)), 1, Math.Clamp(Cfg.MaxStocks, 1, 15)) : 1;
             var hostile = (t.StatusFlags & Dalamud.Game.ClientState.Objects.Enums.StatusFlags.Hostile) != 0 || (t is IBattleNpc bn && (byte)bn.BattleNpcKind == 5);   // 5 = enemy combatant
-            var bottom = DrawGauge(dl, ShownName(t), t.Level, cur, max, hp, _trail, n, hostile);
+            var bottom = DrawGauge(dl, ShownName(t), sheet is { Level: >= 0 } at ? at.Level : t.Level, cur, max, hp, _trail, n, hostile);
             // the game's own target bar may be turned off, so the gauge carries the cast bar itself
             if (Cfg.ShowTargetCast && t is IBattleChara caster) bottom = DrawCast(dl, caster, bottom);
             RightClick(t, bottom);

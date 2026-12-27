@@ -70,7 +70,8 @@ namespace KingdomHeartsPlugin.UIElements.Dock
         /// <summary>Whether a menu whose top is at this height sits over the nodes.</summary>
         private bool OverDock(AtkUnitBase* u, float top)
         {
-            float left = u->X, right = left + u->RootNode->Width * u->Scale;
+            top += Utilities.Scr.Off.Y;
+            float left = u->X + Utilities.Scr.Off.X, right = left + u->RootNode->Width * u->Scale;
             return right > _dockMin.X && left < _dockMax.X && top > _dockMin.Y - 60 && top < MathF.Round(_menuTop);
         }
 
@@ -81,7 +82,7 @@ namespace KingdomHeartsPlugin.UIElements.Dock
         private void Place(AtkUnitBase* u)
         {
             if (!OverDock(u, u->Y)) return;
-            u->SetPosition(u->X, (short)MathF.Round(_menuTop));
+            u->SetPosition(u->X, (short)MathF.Round(_menuTop - Utilities.Scr.Off.Y));
             _held = 0;
         }
 
@@ -230,7 +231,7 @@ namespace KingdomHeartsPlugin.UIElements.Dock
                 var n = m->NodeList[i];
                 if (n == null || (ushort)n->Type < 1000 || !ChainVisible(n) || n->Width < 8 || n->Height < 8) continue;
                 var sc = ChainScale(n);
-                var min = new Vector2(n->ScreenX, n->ScreenY);
+                var min = Utilities.Scr.At(n);
                 rects.Add((min, min + new Vector2(n->Width * sc, n->Height * sc)));
             }
             if (rects.Count == 0) { SetHidden(a, false); return; }   // couldn't read it: show the game's own
@@ -316,7 +317,7 @@ namespace KingdomHeartsPlugin.UIElements.Dock
 
             var root = a->RootNode;
             var sc = ChainScale(root);
-            var nMin = new Vector2(root->ScreenX, root->ScreenY);
+            var nMin = Utilities.Scr.At(root);
             var nW = MathF.Max(260f, root->Width * sc);
             var nH = root->Height * sc;
             var s = Math.Clamp(cfg.XpScale, .6f, 1.6f) * MathF.Max(.8f, sc);

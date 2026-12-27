@@ -180,7 +180,7 @@ namespace KingdomHeartsPlugin.UIElements.Experience
 
             if (KingdomHeartsPlugin.Ui.Configuration.LevelEnabled)
                 ImGuiAdditions.TextShadowedDrawList(drawList, KingdomHeartsPlugin.Ui.Configuration.LevelTextSize,
-                    $"Lv{KingdomHeartsPlugin.Ot.LocalPlayer?.Level}",
+                    $"Lv{(RpStats.Of(KingdomHeartsPlugin.Ot.LocalPlayer) is { Level: >= 0 } rp ? rp.Level : KingdomHeartsPlugin.Ot.LocalPlayer?.Level)}",
                     drawPosition + new Vector2(KingdomHeartsPlugin.Ui.Configuration.LevelTextX, KingdomHeartsPlugin.Ui.Configuration.LevelTextY) * KingdomHeartsPlugin.Ui.Configuration.Scale,
                     new Vector4(249 / 255f, 247 / 255f, 232 / 255f, 0.9f),
                     new Vector4(96 / 255f, 78 / 255f, 23 / 255f, 0.25f), 3,

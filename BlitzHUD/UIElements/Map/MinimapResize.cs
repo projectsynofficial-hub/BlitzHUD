@@ -32,7 +32,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             if (!_dragging && Cfg.MinimapScale > 0 && MathF.Abs(a->Scale - Cfg.MinimapScale) > 0.001f) Apply(a, Cfg.MinimapScale, Right(a), RightEdge(a));
 
             var s = a->Scale;
-            var min = new Vector2(a->X, a->Y);
+            var min = new Vector2(a->X, a->Y) + Utilities.Scr.Off;
             var size = new Vector2(a->RootNode->Width * s, a->RootNode->Height * s);
             var right = _dragging ? _anchorRight : Right(a);
             var g = 26f;
@@ -55,7 +55,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 if (ImGui.IsItemActivated())
                 {
                     _dragging = true; _startScale = s; _startMouse = ImGui.GetMousePos(); _startW = size.X;
-                    _anchorRight = right; _anchorX = right ? min.X + size.X : min.X;
+                    _anchorRight = right; _anchorX = (right ? min.X + size.X : min.X) - Utilities.Scr.Off.X;
                 }
                 if (hov && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
                 {

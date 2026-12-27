@@ -47,12 +47,24 @@ public sealed class TypingIpc : IDisposable
     public void Update()
     {
         var state = BuildState();
+        global::KingdomHeartsPlugin.Utilities.TypingLine.Mine(state.IsTyping ? Where(state.ChannelType) : "");
         if (HasState && state.Equals(LastState))
             return;
 
         HasState = true;
         LastState = state;
         StateChangedGate.SendMessage(state);
+    }
+
+    /// <summary>For "is typing": the channel, and who it's to if it's a tell. Never what's written.</summary>
+    private string Where(ChatType channel)
+    {
+        var text = Plugin.ChatLog.InputHandler.ChatInput.TrimStart();
+        if (text.StartsWith('/')) return global::KingdomHeartsPlugin.Utilities.TypingLine.Slash(text);
+        var tab = Plugin.CurrentTab;
+        var to = tab.TellTarget.IsSet() ? tab.TellTarget : tab.CurrentChannel.TempTellTarget ?? tab.CurrentChannel.TellTarget;
+        if (to == null || !to.IsSet()) return channel == ChatType.TellOutgoing ? "" : $"{(int)channel}|";
+        return Sheets.WorldSheet.TryGetRow(to.World, out var world) ? $"12|{to.Name}@{world.Name}" : "";
     }
 
     public void Dispose()

@@ -46,6 +46,8 @@ namespace KingdomHeartsPlugin.Utilities
         public static void Dispose()
         {
             Disguise.Dispose();
+            RpStats.Dispose();
+            TypingLine.Dispose();
             if (_data == null) return;
             _data = null;
             try { KingdomHeartsPlugin.Pi.RelinquishData(Shared); } catch { }

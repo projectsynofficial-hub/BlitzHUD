@@ -113,13 +113,13 @@ namespace KingdomHeartsPlugin.UIElements.Map
             if (coords != null)
             {
                 coordText = Dalamud.Memory.MemoryHelper.ReadSeString(&coords->NodeText).TextValue;
-                under = coords->AtkResNode.ScreenY;            // the coordinates line sits right under the map
+                under = coords->AtkResNode.ScreenY + Utilities.Scr.Off.Y;            // the coordinates line sits right under the map
                 coords->AtkResNode.Color.A = cfg.MatchClockCoords ? (byte)0 : (byte)255;
             }
 
             var root = a->RootNode;
             var sc = a->Scale;
-            var mapMin = new Vector2(root->ScreenX, root->ScreenY);
+            var mapMin = Utilities.Scr.At(root);
             var mapW = root->Width * sc; var mapH = root->Height * sc;
             var s = Math.Clamp(cfg.MatchClockScale, .6f, 1.8f) * MathF.Max(.8f, sc);
             var w = mapW * Math.Clamp(cfg.MapFrameRatio, .6f, 1f);   // same width as the square frame, centred under it
@@ -270,7 +270,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 var sc = ChainScale(n);
                 var w = n->Width * sc; var h = n->Height * sc;
                 if (w < 10 || w > 70 || h < 10 || h > 70) continue;          // icon-sized only (skips the frame art)
-                var c = new Vector2(n->ScreenX + w / 2f, n->ScreenY + h / 2f);
+                var c = Utilities.Scr.At(n) + new Vector2(w / 2f, h / 2f);
                 if (Vector2.Distance(c, corner) < radius) _weatherNodes.Add((nint)n);
             }
         }

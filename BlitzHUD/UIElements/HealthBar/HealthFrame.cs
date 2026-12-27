@@ -74,7 +74,7 @@ namespace KingdomHeartsPlugin.UIElements.HealthBar
             if (KingdomHeartsPlugin.Ui.Configuration.HpBarEnabled)
             {
                 UpdateHealth(player);
-                DrawHealth(drawList, player.CurrentHp, player.MaxHp);
+                DrawHealth(drawList, _hp, _maxHp);
             }
 
             if (KingdomHeartsPlugin.Ui.Configuration.ResourceBarEnabled) _resourceBar?.Draw(player);
@@ -95,30 +95,42 @@ namespace KingdomHeartsPlugin.UIElements.HealthBar
 
                 ImGuiAdditions.TextShadowedDrawList(drawList,
                     KingdomHeartsPlugin.Ui.Configuration.HpValueTextSize,
-                    $"{StringFormatting.FormatDigits(player.CurrentHp, (NumberFormatStyle)KingdomHeartsPlugin.Ui.Configuration.HpValueTextStyle)}",
+                    $"{StringFormatting.FormatDigits(_hp, (NumberFormatStyle)KingdomHeartsPlugin.Ui.Configuration.HpValueTextStyle)}",
                     basePosition,
                     new Vector4(255 / 255f, 255 / 255f, 255 / 255f, 1f),
                     new Vector4(0 / 255f, 0 / 255f, 0 / 255f, 0.25f), 3, (TextAlignment)KingdomHeartsPlugin.Ui.Configuration.HpValueTextAlignment);
             }
         }
         
+        private uint _hp, _maxHp;
+        private bool _onSheet;
+
         private void UpdateHealth(IPlayerCharacter player)
         {
-            if (LastHp > player.CurrentHp && LastHp <= player.MaxHp)
+            // in character: what the Commsphere profile says
+            var sheet = RpStats.Of(player) is { HasHp: true } s ? s : (RpStats.Sheet?)null;
+            (_hp, _maxHp) = sheet is { } rp ? ((uint)rp.Hp, (uint)rp.MaxHp) : (player.CurrentHp, player.MaxHp);
+            if (sheet != null != _onSheet)
+            {
+                // going from one to the other isn't being hurt or healed
+                _onSheet = sheet != null;
+                LastHp = HpBeforeDamaged = _hp;
+            }
+            if (LastHp > _hp && LastHp <= _maxHp)
                 DamagedHealth(LastHp);
-            if (LastHp < player.CurrentHp)
+            if (LastHp < _hp)
                 RestoredHealth(LastHp);
 
-            UpdateLowHealth(player.CurrentHp, player.MaxHp);
+            UpdateLowHealth(_hp, _maxHp);
             
             UpdateDamagedHealth();
 
-            UpdateRestoredHealth(player.CurrentHp);
+            UpdateRestoredHealth(_hp);
 
-            if (HpBeforeDamaged > player.MaxHp)
-                HpBeforeDamaged = player.MaxHp;
+            if (HpBeforeDamaged > _maxHp)
+                HpBeforeDamaged = _maxHp;
 
-            LastHp = player.CurrentHp;
+            LastHp = _hp;
         }
 
         private void DamagedHealth(uint health)

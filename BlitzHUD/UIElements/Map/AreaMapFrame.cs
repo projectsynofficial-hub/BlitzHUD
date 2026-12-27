@@ -613,14 +613,14 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 if (comp == null || comp->GetComponentType() != ComponentType.Window) continue;
                 var sc = 1f;
                 for (var p = n; p != null; p = p->ParentNode) sc *= p->ScaleX;
-                min = new Vector2(n->ScreenX, n->ScreenY);
+                min = Utilities.Scr.At(n);
                 max = min + new Vector2(n->Width * sc, n->Height * sc);
                 if (max.X > min.X + 40 && max.Y > min.Y + 40) return true;
             }
             // no window frame found: the window's own box
             var root = a->RootNode;
             var s = a->Scale;
-            min = new Vector2(root->ScreenX, root->ScreenY);
+            min = Utilities.Scr.At(root);
             max = min + new Vector2(root->Width * s, root->Height * s);
             return max.X > min.X + 40 && max.Y > min.Y + 40;
         }

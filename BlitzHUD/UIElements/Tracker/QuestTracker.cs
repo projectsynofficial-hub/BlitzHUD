@@ -153,7 +153,7 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                     lines.Add(new Line
                     {
                         Text = text,
-                        Pos = new Vector2(n->ScreenX, n->ScreenY),
+                        Pos = Utilities.Scr.At(n),
                         Size = new Vector2(n->Width * sc, n->Height * sc),
                         Px = MathF.Max(8f, t->FontSize * sc),
                         Align = align,
@@ -161,8 +161,8 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                                 || (t->EdgeColor.R > 120 && t->EdgeColor.B < 90 && t->EdgeColor.R > t->EdgeColor.B + 50), // or gold/brown glow
                         Dim = c.R < 170 && c.G < 170 && c.B < 170 && Math.Abs(c.R - c.B) < 30, // grey
                         Button = button != null || text == "Level Sync",
-                        BtnMin = button != null ? new Vector2(button->ScreenX, button->ScreenY) : default,
-                        BtnMax = button != null ? new Vector2(button->ScreenX + button->Width * ChainScale(button) * outerScale, button->ScreenY + button->Height * ChainScale(button) * outerScale) : default,
+                        BtnMin = button != null ? Utilities.Scr.At((AtkResNode*)button) : default,
+                        BtnMax = button != null ? Utilities.Scr.At((AtkResNode*)button) + new Vector2(button->Width, button->Height) * ChainScale(button) * outerScale : default,
                     });
                 }
                 else if ((ushort)n->Type >= 1000)

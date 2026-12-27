@@ -35,7 +35,7 @@ namespace KingdomHeartsPlugin.Utilities
                 var n = u->RootNode; var s = u->Scale;
                 // open but with nothing to see (a tooltip left blank, or faded out): nothing to make room for
                 if (!n->IsVisible() || n->Color.A == 0 || n->Width * s < 24 || n->Height * s < 16) continue;
-                var x1 = n->ScreenX; var y1 = n->ScreenY; var x2 = x1 + n->Width * s; var y2 = y1 + n->Height * s;
+                var (x1, y1) = (Scr.At(n).X, Scr.At(n).Y); var x2 = x1 + n->Width * s; var y2 = y1 + n->Height * s;
                 if (x2 <= x1 || y2 <= y1) continue;
                 _rects.Add(new Vector4(x1 - 4, y1 - 4, x2 + 4, y2 + 4));
             }
@@ -74,7 +74,8 @@ namespace KingdomHeartsPlugin.Utilities
                     for (var p = n; p != null && seen; p = p->ParentNode) { seen = p->IsVisible() && p->Color.A > 0; s *= p->ScaleX; }
                     float w = n->Width * s, h = n->Height * s;
                     if (!seen || w < 24 || h < 12 || w > screen.X * .9f && h > screen.Y * .9f) continue;   // the last is only a dimmed screen
-                    _cards.Add(new Vector4(n->ScreenX, n->ScreenY, n->ScreenX + w, n->ScreenY + h));
+                    var at = Scr.At(n);
+                    _cards.Add(new Vector4(at.X, at.Y, at.X + w, at.Y + h));
                 }
             }
             return _cards;

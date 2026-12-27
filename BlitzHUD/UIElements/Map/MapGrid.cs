@@ -47,7 +47,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             if (box == null || a->RootNode == null) { Off(); return; }
             var s = Scale(box, a);
             var size = new Vector2(box->Width, box->Height) * s;
-            var mid = new Vector2(box->ScreenX, box->ScreenY) + size / 2f;
+            var mid = Utilities.Scr.At(box) + size / 2f;
             Take(a, mid - size * inner / 2f, mid + size * inner / 2f, covers);
             _circle = round; _turn = turn; _step = (_max.X - _min.X) / 4f;
 
@@ -83,7 +83,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 if (m.IconId == 0 || !n->IsVisible()) { _watch.Remove((nint)n); continue; }
                 var up = n->ParentNode != null ? Scale(n->ParentNode, (AtkUnitBase*)nav) : ((AtkUnitBase*)nav)->RootNode->ScaleX;
                 var at = new Vector2(n->X, n->Y) * up;
-                var off = new Vector2(n->ScreenX, n->ScreenY) - mid;
+                var off = Utilities.Scr.At(n) - mid;
                 if (MathF.Abs(off.X) > within || MathF.Abs(off.Y) > within) { _watch.Remove((nint)n); continue; }
                 if (!_watch.TryGetValue((nint)n, out var w) || w.Icon != m.IconId || w.Turn != _turn) { _watch[(nint)n] = new Seen(m.IconId, at, me, k, _turn); continue; }
                 var (sin, cos) = MathF.SinCos(_turn);
@@ -126,7 +126,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             var box = comp == null ? null : (AtkResNode*)((AtkComponentBase*)comp)->OwnerNode;
             if (box == null || a->RootNode == null || box->Width < 100) { Off(); return; }
             var s = Scale(box, a);
-            var min = new Vector2(box->ScreenX, box->ScreenY);
+            var min = Utilities.Scr.At(box);
             Take(a, min, min + new Vector2(box->Width, box->Height) * s, covers);
             _circle = false; _turn = 0f; _step = MathF.Max(36f, (_max.X - _min.X) / 14f);
 
@@ -190,7 +190,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
                 if (u == null || u == map || !u->IsVisible || u->WindowNode == null || u->RootNode == null || !u->RootNode->IsVisible()) continue;
                 if (u->DepthLayer < map->DepthLayer || (u->DepthLayer == map->DepthLayer && u->DrawOrderIndex <= map->DrawOrderIndex)) continue;   // behind it
                 var n = (AtkResNode*)u->WindowNode;
-                var min = new Vector2(n->ScreenX, n->ScreenY);
+                var min = Utilities.Scr.At(n);
                 over.Add(new Cover(min, min + new Vector2(n->Width, n->Height) * Scale(n, u), false));
             }
         }

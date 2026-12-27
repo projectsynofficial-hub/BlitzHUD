@@ -104,15 +104,17 @@ namespace KingdomHeartsPlugin
             // There are other ways to do this, but it is generally best to keep the number of
             // draw delegates as low as possible.
 
+            Utilities.Scr.Look();
             // a Commsphere battle has the screen: only the chat (with its frame) and chat bubbles stay
             if (Utilities.BattleSignal.On)
             {
                 try { _bubbles.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Sphere Bubbles draw failed"); }
-                if (!Utilities.BattleSignal.Results) _chatFrame.Draw();
+                if (!Utilities.BattleSignal.Results) { _chatFrame.Draw(); Utilities.TypingLine.Draw(); }
                 DrawSettingsWindow();
                 return;
             }
 
+            try { Utilities.TypingLine.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Who's typing draw failed"); }
             try { _areaMap.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Map window theme draw failed"); }
             try { _miniResize.Draw(); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Minimap resize failed"); }
             try { Yielding(() => _targetHud?.Draw()); } catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Target HUD draw failed"); }

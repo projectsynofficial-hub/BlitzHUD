@@ -31,7 +31,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
 
         private sealed class Member
         {
-            public string Name = "";
+            public string Name = "", World = "";
             public int Level;
             public uint Hp, MaxHp, Mp, MaxMp, JobId, EntityId;
             public StatusList? Statuses;
@@ -40,6 +40,74 @@ namespace KingdomHeartsPlugin.UIElements.Party
             public bool Afk;           // online status "Away from Keyboard" (only known while they're in your area)
             public bool Cutscene;      // watching a cutscene
             public string Zone = "";
+            public bool Off;           // logged out
+            public bool Cross;         // on another world, in a party made across worlds
+            public bool Sheet;         // the numbers are off their Commsphere profile
+        }
+
+        /// <summary>
+        /// Logged out: the game keeps them on its list with nothing filled in, and its own list of the party says who's online.
+        /// Anybody standing in front of you is, whatever that says.
+        /// </summary>
+        private static bool LoggedOut(ulong content, uint entity, uint place, uint maxHp, bool here)
+        {
+            if (here || content == 0) return false;
+            try
+            {
+                var list = FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyPartyMember.Instance();
+                var of = list == null ? null : list->GetEntryByContentId(content);
+                if (of != null)
+                {
+                    var s = of->State;
+                    if (s.HasFlag(FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyCommonList.CharacterData.OnlineStatus.Online)) return false;
+                    if (s == 0 || (s & (FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyCommonList.CharacterData.OnlineStatus.Disconnected | FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyCommonList.CharacterData.OnlineStatus.OfflineExd)) != 0) return true;
+                }
+            }
+            catch { /* the other signs, then */ }
+            return entity is 0 or 0xE0000000 && place == 0 && maxHp == 0;
+        }
+
+        private static int CrossCount()
+        {
+            try { return FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyCrossRealm.IsCrossRealmParty() ? FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyCrossRealm.GetPartyMemberCount() : 0; }
+            catch { return 0; }
+        }
+
+        /// <summary>A party from several worlds is kept somewhere else until you're all in the same place: who's in it, and what's known of them.</summary>
+        private static void CrossWorld(List<Member> list)
+        {
+            try
+            {
+                var n = CrossCount();
+                if (n == 0) return;
+                var worlds = KingdomHeartsPlugin.Dm.GetExcelSheet<Lumina.Excel.Sheets.World>();
+                var mine = KingdomHeartsPlugin.Ot.LocalPlayer?.CurrentWorld.RowId ?? 0;
+                for (uint i = 0; i < n; i++)
+                {
+                    var m = FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyCrossRealm.GetGroupMember(i);
+                    if (m == null || m->NameString is not { Length: > 0 } name || !worlds.TryGetRow((uint)(ushort)m->HomeWorld, out var home)) continue;
+                    var world = home.Name.ToString();
+                    if (list.Exists(x => x.Name == name && (x.World == "" || x.World == world))) continue;
+                    if (Near(name, world) is { } near) { list.Add(near); continue; }
+                    var now = (uint)(ushort)m->CurrentWorld;
+                    list.Add(new Member
+                    {
+                        Name = name, World = world, Level = Math.Clamp((int)m->Level, 0, 999), JobId = m->ClassJobId, EntityId = m->EntityId, Away = true, Cross = true,
+                        Off = LoggedOut(m->ContentId, m->EntityId, now, 0, false),
+                        Zone = now != 0 && now != mine && worlds.TryGetRow(now, out var there) ? "on " + there.Name.ToString() : "",
+                    });
+                }
+            }
+            catch (Exception e) { KingdomHeartsPlugin.Pl.Debug("cross-world party: " + e.Message); }
+        }
+
+        /// <summary>In character, their HP, MP and level are what their Commsphere profile says.</summary>
+        private static void Dress(Member m)
+        {
+            if (m.Away || Utilities.RpStats.Of(m.Name, m.World) is not { } s) return;
+            if (s.HasHp) (m.Hp, m.MaxHp, m.Sheet) = ((uint)s.Hp, (uint)s.MaxHp, true);
+            if (s.HasMp) (m.Mp, m.MaxMp) = ((uint)s.Mp, (uint)s.MaxMp);
+            if (s.Level >= 0) m.Level = s.Level;
         }
 
         // last known job and level per member, so away members still show their job
@@ -88,12 +156,13 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 if (m == null) continue;
                 var mem = new Member
                 {
-                    Name = m.Name.TextValue, Level = m.Level, Hp = m.CurrentHP, MaxHp = m.MaxHP, Mp = m.CurrentMP, MaxMp = m.MaxMP,
+                    Name = m.Name.TextValue, World = m.World.ValueNullable?.Name.ToString() ?? "", Level = m.Level, Hp = m.CurrentHP, MaxHp = m.MaxHP, Mp = m.CurrentMP, MaxMp = m.MaxMP,
                     JobId = m.ClassJob.RowId, EntityId = m.EntityId, Statuses = m.Statuses, Chara = m.GameObject as IBattleChara,
                 };
                 if (mem.MaxHp == 0)
                 {
                     mem.Away = true;
+                    mem.Off = LoggedOut((ulong)m.ContentId, m.EntityId, m.Territory.RowId, m.MaxHP, m.GameObject != null);
                     try { mem.Zone = m.Territory.Value.PlaceName.Value.Name.ToString(); } catch { mem.Zone = ""; }
                     if (Known.TryGetValue(mem.Name, out var k)) { if (mem.JobId == 0) mem.JobId = k.job; if (mem.Level == 0) mem.Level = k.level; }
                 }
@@ -106,9 +175,11 @@ namespace KingdomHeartsPlugin.UIElements.Party
             if (me != null && list.All(x => x.EntityId != me.EntityId))
                 list.Add(new Member
                 {
-                    Name = me.Name.TextValue, Level = me.Level, Hp = me.CurrentHp, MaxHp = me.MaxHp, Mp = me.CurrentMp, MaxMp = me.MaxMp,
+                    Name = me.Name.TextValue, World = me.HomeWorld.ValueNullable?.Name.ToString() ?? "", Level = me.Level, Hp = me.CurrentHp, MaxHp = me.MaxHp, Mp = me.CurrentMp, MaxMp = me.MaxMp,
                     JobId = me.ClassJob.RowId, EntityId = me.EntityId, Statuses = me.StatusList, Chara = me, Afk = IsAfk(me),
                 });
+            CrossWorld(list);
+            foreach (var m in list) Dress(m);
             return list;
         }
 
@@ -141,7 +212,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
             // Each row also has the area that takes your clicks, which sits lower than the row itself
             var list = (FFXIVClientStructs.FFXIV.Client.UI.AddonPartyList*)a;
             var clicks = new Dictionary<nint, nint>();
-            for (var i = 0; i < Math.Clamp(list->MemberCount, 0, 8); i++) clicks[(nint)list->PartyMembers[i].PartyMemberComponent] = (nint)list->PartyMembers[i].Collision;
+            for (var i = 0; i < Math.Clamp(Math.Max(list->MemberCount, CrossCount()), 0, 8); i++) clicks[(nint)list->PartyMembers[i].PartyMemberComponent] = (nint)list->PartyMembers[i].Collision;
             for (var i = 0; i < Math.Clamp(list->TrustCount, 0, 8); i++) clicks[(nint)list->TrustMembers[i].PartyMemberComponent] = (nint)list->TrustMembers[i].Collision;
             var rows = new List<(Vector2 min, Vector2 max, Member? m, int slot, string text)>();
             var m = &a->UldManager;
@@ -172,7 +243,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 if (who == null && rowText == "") continue;   // not a member row (buttons, headers...)
                 var sc = ChainScale(n);
                 if (scale <= 0f) scale = sc;
-                var min = new Vector2(n->ScreenX, n->ScreenY);
+                var min = Utilities.Scr.At(n);
                 var size = new Vector2(n->Width * sc, n->Height * sc);
                 // drawn in the middle of where it's clicked, so pointing at someone is pointing at them
                 var area = (AtkResNode*)click;
@@ -225,23 +296,31 @@ namespace KingdomHeartsPlugin.UIElements.Party
         /// <summary>A party member the party data doesn't list: filled from the player nearby, else shown as away.</summary>
         private static Member FromWorld(string name)
         {
-            foreach (var o in KingdomHeartsPlugin.Ot)
-            {
-                if (o is not Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter pc) continue;
-                var n = pc.Name.TextValue;
-                if (n != name && !Abbrev(n).Contains(name)) continue;
-                if (pc.ClassJob.RowId > 0) Known[n] = (pc.ClassJob.RowId, pc.Level);
-                return new Member
-                {
-                    Name = n, Level = pc.Level, Hp = pc.CurrentHp, MaxHp = pc.MaxHp, Mp = pc.CurrentMp, MaxMp = pc.MaxMp,
-                    JobId = pc.ClassJob.RowId, EntityId = pc.EntityId, Statuses = pc.StatusList, Chara = pc, Afk = IsAfk(pc),
-                };
-            }
+            if (Near(name, null) is { } near) { Dress(near); return near; }
             var away = new Member { Name = name, Away = true, Zone = "" };
             if (Known.TryGetValue(name, out var k)) { away.JobId = k.job; away.Level = k.level; }
             return away;
         }
 
+        /// <summary>Somebody standing nearby, by name (as the game may shorten it) and world, if that's known.</summary>
+        private static Member? Near(string name, string? world)
+        {
+            foreach (var o in KingdomHeartsPlugin.Ot)
+            {
+                if (o is not Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter pc) continue;
+                var n = pc.Name.TextValue;
+                if (n != name && (world != null || !Abbrev(n).Contains(name))) continue;
+                var home = pc.HomeWorld.ValueNullable?.Name.ToString() ?? "";
+                if (world != null && home != world) continue;
+                if (pc.ClassJob.RowId > 0) Known[n] = (pc.ClassJob.RowId, pc.Level);
+                return new Member
+                {
+                    Name = n, World = home, Level = pc.Level, Hp = pc.CurrentHp, MaxHp = pc.MaxHp, Mp = pc.CurrentMp, MaxMp = pc.MaxMp,
+                    JobId = pc.ClassJob.RowId, EntityId = pc.EntityId, Statuses = pc.StatusList, Chara = pc, Afk = IsAfk(pc),
+                };
+            }
+            return null;
+        }
 
         /// <summary>The game's abbreviated name styles: "A. Ward", "Alex W.", "A. W.".</summary>
         private static IEnumerable<string> Abbrev(string name)
@@ -321,8 +400,9 @@ namespace KingdomHeartsPlugin.UIElements.Party
             for (var i = 0; i + 1 < rows.Count; i++)
                 if (rows[i + 1].min.Y - rows[i].min.Y is var gap && gap > typical * .5f) closest = MathF.Min(closest, gap);   // rows moved closer together by something else
             typical = closest;
-            var topHp = MathF.Max(1f, rows.Max(r => (float)r.m.MaxHp));
-            var topMp = MathF.Max(1f, rows.Max(r => (float)r.m.MaxMp));
+            // profile numbers are measured against each other, not against real ones in the thousands
+            float Top(bool sheet, Func<Member, uint> of) => MathF.Max(1f, rows.Where(r => r.m.Sheet == sheet).Select(r => (float)of(r.m)).DefaultIfEmpty(1f).Max());
+            float topHp = Top(false, x => x.MaxHp), topMp = Top(false, x => x.MaxMp), topRpHp = Top(true, x => x.MaxHp), topRpMp = Top(true, x => x.MaxMp);
             var fitted = new List<(Vector2 min, Vector2 max, Member m, int slot)>();
             for (var i = 0; i < rows.Count; i++)
             {
@@ -331,9 +411,10 @@ namespace KingdomHeartsPlugin.UIElements.Party
                 max.Y = MathF.Min(max.Y, min.Y + 46f * MathF.Max(.5f, (max.X - min.X) / 320f));   // never taller than a normal row
                 fitted.Add((min, max, m, slot));
             }
-            // members the game's list has no row for right now (it drops people watching a cutscene): add them underneath
+            // members the game's list has no row for right now (it drops people watching a cutscene, and can miss ones on other
+            // worlds): add them underneath
             var placed = new HashSet<string>(fitted.Select(r => r.m.Name));
-            var missing = members.Where(x => x.Cutscene && x.Name.Length > 0 && !placed.Contains(x.Name)).ToList();
+            var missing = members.Where(x => (x.Cutscene || x.Cross || x.Off) && x.Name.Length > 0 && !placed.Contains(x.Name)).ToList();
             if (missing.Count > 0 && fitted.Count > 0)
             {
                 var last = fitted[^1];
@@ -349,7 +430,7 @@ namespace KingdomHeartsPlugin.UIElements.Party
             {
                 var over = (max.Y - min.Y) * .6f;     // a cast bar above it, the times under its effects
                 Utilities.OverlayYield.UnderPortraits(dl, new Vector2(left, min.Y - over), new Vector2(right, max.Y + over), () =>
-                    DrawRow(dl, min, max, m, slot, m.EntityId == target, mouse.X >= min.X && mouse.X <= max.X && mouse.Y >= min.Y && mouse.Y <= max.Y, cfg, m.MaxHp / topHp, m.MaxMp / topMp, nameCol));
+                    DrawRow(dl, min, max, m, slot, m.EntityId == target, mouse.X >= min.X && mouse.X <= max.X && mouse.Y >= min.Y && mouse.Y <= max.Y, cfg, m.MaxHp / (m.Sheet ? topRpHp : topHp), m.MaxMp / (m.Sheet ? topRpMp : topMp), nameCol));
             }
         }
 
@@ -479,9 +560,9 @@ namespace KingdomHeartsPlugin.UIElements.Party
         /// <summary>A member in another area: dimmed badge (last known job, dashed ring, arrow) and the zone they're in.</summary>
         private static void DrawAway(ImDrawListPtr dl, Member m, int slot, float top, float sh, Vector2 bc, float br, float fs, float numS, float s, bool targeted, bool hover)
         {
-            var zone = m.Cutscene ? "Watching a cutscene" : string.IsNullOrWhiteSpace(m.Zone) ? "another area" : m.Zone;
+            var zone = m.Off ? "Offline" : m.Cutscene ? "Watching a cutscene" : string.IsNullOrWhiteSpace(m.Zone) ? "another area" : m.Zone;
             var tagS = numS * .72f;
-            var tag = m.Cutscene ? "" : m.Afk ? "AWAY" : "";
+            var tag = m.Off || m.Cutscene ? "" : m.Afk ? "AWAY" : "";
             var content = (tag.Length > 0 ? TextW(tag, tagS) + 8 * s : 0) + TextW(zone, numS * .9f) + (m.Level > 0 ? 10 * s + TextW(m.Level.ToString(), numS * .8f) + 2 + TextW("LV", numS * .8f * .64f) : 0);
             var sMin = new Vector2(bc.X, top);
             var sMax = new Vector2(bc.X + br + 6 * s + content + 12 * s, top + sh);
