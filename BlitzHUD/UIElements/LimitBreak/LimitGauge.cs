@@ -59,8 +59,22 @@ namespace KingdomHeartsPlugin.UIElements.LimitBreak
             ResetOrbs();
         }
 
+        /// <summary>Commsphere's battle mode: one bar, and it's your Overdrive.</summary>
+        private bool UpdateOverdrive()
+        {
+            if (RpStats.Of(KingdomHeartsPlugin.Ot.LocalPlayer) is not { Overdrive: >= 0 } sheet) return false;
+            LimitBreakMaxLevel = 1;
+            MaxLimitBarWidth = 1000;
+            Array.Clear(LimitBreakBarWidth);
+            LimitBreakBarWidth[0] = sheet.Overdrive;
+            Settle();
+            return true;
+        }
+
         private unsafe bool UpdateLimitBreak()
         {
+            if (UpdateOverdrive()) return true;
+            Array.Clear(LimitBreakBarWidth);
             //Get Limit Break Bar
             var LBWidget = (AtkUnitBase*)KingdomHeartsPlugin.Gui.GetAddonByName("_LimitBreak", 1).Address;
             //Get Compressed Aether Bar
@@ -119,6 +133,12 @@ namespace KingdomHeartsPlugin.UIElements.LimitBreak
                 }
             }
 
+            Settle();
+            return true;
+        }
+
+        private void Settle()
+        {
             // Set Limit Break Level
             LimitBreakLevel = 0;
 
@@ -150,9 +170,6 @@ namespace KingdomHeartsPlugin.UIElements.LimitBreak
             }
 
             UpdateOrbs();
-            
-
-            return true;
         }
 
         public unsafe void Draw()

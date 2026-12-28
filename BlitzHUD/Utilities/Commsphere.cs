@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace KingdomHeartsPlugin.Utilities
@@ -30,7 +31,7 @@ namespace KingdomHeartsPlugin.Utilities
         private static ConcurrentDictionary<string, int[]>? _board;
         private static bool _tried;
 
-        public readonly record struct Sheet(int Hp, int MaxHp, int Mp, int MaxMp, int Level)
+        public readonly record struct Sheet(int Hp, int MaxHp, int Mp, int MaxMp, int Level, float HpLong, float MpLong, int Overdrive)
         {
             public bool HasHp => MaxHp > 0;
             public bool HasMp => MaxMp > 0;
@@ -46,9 +47,13 @@ namespace KingdomHeartsPlugin.Utilities
             }
             if (_board is not { IsEmpty: false } b || name.Length == 0 || world.Length == 0) return null;
             if (!b.TryGetValue($"{name}@{world}".ToLowerInvariant(), out var n) || n.Length < 6) return null;
+            var c = KingdomHeartsPlugin.Cond;      // a real fight: the real ones, straight away
+            if (c[ConditionFlag.InCombat] || c[ConditionFlag.BoundByDuty] || c[ConditionFlag.BoundByDuty56] || c[ConditionFlag.BoundByDuty95]) return null;
             // it's written twice a second: anything older was left behind
             if (Environment.TickCount - n[5] > 5000) return null;
-            return new Sheet(n[0], n[1], n[2], n[3], n[4]);
+            // how long the meters are next to the longest, and overdrive in thousandths (-1: nothing to say)
+            float Long(int i) => n.Length > i ? Math.Clamp(n[i] / 1000f, 0, 1) : 1;
+            return new Sheet(n[0], n[1], n[2], n[3], n[4], Long(6), Long(7), n.Length > 8 ? Math.Min(n[8], 1000) : -1);
         }
 
         public static Sheet? Of(Dalamud.Game.ClientState.Objects.Types.IGameObject? o)

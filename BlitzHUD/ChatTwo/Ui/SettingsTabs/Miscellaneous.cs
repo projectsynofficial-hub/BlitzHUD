@@ -59,8 +59,8 @@ public sealed class Miscellaneous(Configuration mutable) : ISettingsTab
         ImGuiUtil.HelpText(Language.Options_SortAutoTranslate_Description);
         ImGui.Spacing();
 
-        ImGui.Checkbox("Split long messages", ref Mutable.SplitLongMessages);
-        ImGuiUtil.HelpText("Keep typing past the game's limit. Blitz Chat sends the message as several posts, cut at sentence ends or between words, with the same channel (/em, /p, /tell...) on each.");
+        ImGui.Checkbox("Split long messages in private channels", ref Mutable.SplitLongMessages);
+        ImGuiUtil.HelpText("Keep typing past the game's limit and it's sent as several posts, cut at sentence ends or between words. Only in Party, Free Company, linkshells and cross-world linkshells. Anywhere else, a message that's too long stays in the box until you shorten it.");
         ImGui.Spacing();
 
         if (Mutable.SplitLongMessages)

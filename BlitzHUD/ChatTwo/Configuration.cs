@@ -88,7 +88,7 @@ public class Configuration : IPluginConfiguration
     public bool CollapseKeepUniqueLinks;
     public bool PlaySounds = true;
     public bool KeepInputFocus = true;
-    public bool SplitLongMessages = true;   // Blitz Chat: send long messages as several posts
+    public bool SplitLongMessages = true;   // Blitz Chat: send long messages as several posts, in Party, Free Company and linkshells only
     public bool SplitMarker = true;         // add "(1/3)" to each post
     public int SplitDelayMs = 1000;         // gap between posts
     public int MaxLinesToRender = 10_000; // 1-10000

@@ -104,17 +104,21 @@ namespace KingdomHeartsPlugin.UIElements.HealthBar
         
         private uint _hp, _maxHp;
         private bool _onSheet;
+        private float _long;
 
         private void UpdateHealth(IPlayerCharacter player)
         {
             // in character: what the Commsphere profile says
             var sheet = RpStats.Of(player) is { HasHp: true } s ? s : (RpStats.Sheet?)null;
+            _long = sheet?.HpLong ?? 0;
             (_hp, _maxHp) = sheet is { } rp ? ((uint)rp.Hp, (uint)rp.MaxHp) : (player.CurrentHp, player.MaxHp);
             if (sheet != null != _onSheet)
             {
                 // going from one to the other isn't being hurt or healed
                 _onSheet = sheet != null;
-                LastHp = HpBeforeDamaged = _hp;
+                LastHp = HpBeforeDamaged = HpBeforeRestored = _hp;
+                HpTemp = _hp;
+                HealthRestoreTime = DamagedHealthAlpha = 0;
             }
             if (LastHp > _hp && LastHp <= _maxHp)
                 DamagedHealth(LastHp);
@@ -252,6 +256,9 @@ namespace KingdomHeartsPlugin.UIElements.HealthBar
                 : maxHp > maximumMaxHpSize
                     ? (float)maximumMaxHpSize / maxHp 
                     : 1f;
+            // a profile's HP is in the hundreds: the whole ring at the least, and the longest bar for the most anyone has
+            if (_onSheet && maxHp > 0)
+                HpLengthMultiplier = (fullRing + Math.Max(0, maximumMaxHpSize - fullRing) * _long) / maxHp;
             var drawPosition = ImGui.GetItemRectMin();
             var maxHealthPercent = maxHp / (float)fullRing * HpLengthMultiplier;
 

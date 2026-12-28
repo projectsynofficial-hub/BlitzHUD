@@ -78,6 +78,9 @@ namespace KingdomHeartsPlugin.UIElements.ParameterResource
             }
 
             var lengthMultiplier = ResourceMax < minLength ? minLength / (float)ResourceMax : ResourceMax > maxLength ? (float)maxLength / ResourceMax : 1f;
+            // a profile's MP is under a hundred: from half as long as everyone's real one to just as long
+            if (sheet is { } own && ResourceMax > 0)
+                lengthMultiplier = Math.Min(10000, maxLength) * (0.5f + 0.5f * own.MpLong) / ResourceMax;
             MaxResourceLength = (int)Math.Ceiling(ResourceMax / lengthRate * lengthMultiplier);
             ResourceLength = (int)Math.Ceiling(ResourceValue / lengthRate * lengthMultiplier);
         }

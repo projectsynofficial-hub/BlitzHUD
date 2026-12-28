@@ -7,27 +7,23 @@ namespace ChatTwo.Util;
 /// <summary>
 /// Blitz Chat long-message splitting. Cuts a message that is over the game's
 /// 500-byte limit into several posts, keeping the channel command on each one.
+/// Only in Party, Free Company and linkshells: anywhere else, one message is one post.
 /// </summary>
 public static class MessageSplitter
 {
     public const int MaxBytes = 500;
     public const int InputBufferBytes = 4000;
 
-    private static readonly HashSet<string> SingleTokenChannels =
-    [
-        "/s", "/say", "/y", "/yell", "/sh", "/shout",
-        "/p", "/party", "/a", "/alliance",
-        "/fc", "/freecompany", "/em", "/emote", "/e", "/echo",
-        "/n", "/beginner", "/novice", "/r", "/reply", "/pvpteam",
-    ];
+    private static readonly Regex Allowed = new(@"^/(p|party|fc|freecompany|(l|linkshell|cwl|cwlinkshell)[1-8])$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    private static readonly Regex LinkshellChannel = new(@"^/(l|linkshell|cwl|cwlinkshell)[1-8]$", RegexOptions.Compiled);
+    /// <summary>Whether a line starting with this channel command may go out as several posts.</summary>
+    public static bool Splits(string line) => Allowed.IsMatch(line.TrimStart().Split(' ')[0]);
 
     public static int Bytes(string s) => Encoding.UTF8.GetByteCount(s);
 
     /// <summary>
     /// Splits a full chat line such as "/em waves..." or "/tell First Last@World hi...".
-    /// Returns null when the line starts with a command that cannot be split safely.
+    /// Returns null anywhere but Party, Free Company and linkshells.
     /// </summary>
     public static List<string>? SplitLine(string line, bool numbered)
     {
@@ -62,58 +58,20 @@ public static class MessageSplitter
         return pieces;
     }
 
-    /// <summary>How many posts the text in the input box would become (1 if it fits).</summary>
-    public static int EstimatePosts(string input, bool numbered)
-    {
-        var text = input.Trim();
-        if (Bytes(text) <= MaxBytes - 12)
-            return 1;
-
-        if (text.StartsWith('/'))
-            return SplitLine(text, numbered)?.Count ?? 1;
-
-        // Plain text gets a short channel prefix such as "/s " when sent.
-        return SplitBody(text, MaxBytes - 12, numbered).Count;
-    }
+    /// <summary>How many posts a full chat line would become: 1 if it fits, 0 if it's too long for a channel that isn't split.</summary>
+    public static int EstimatePosts(string line, bool numbered) => Bytes(line) <= MaxBytes ? 1 : SplitLine(line, numbered)?.Count ?? 0;
 
     private static (string? Prefix, string Body) PrefixOf(string line)
     {
         if (!line.StartsWith('/'))
             return (null, line);
 
-        var tokens = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var command = tokens[0].ToLowerInvariant();
-        int take;
-
-        if (command is "/t" or "/tell")
-        {
-            if (tokens.Length < 3)
-                return (null, line);
-
-            // "/tell <t> msg" or "/tell First Last@World msg"
-            take = tokens[1].StartsWith('<') ? 2 : 3;
-        }
-        else if (SingleTokenChannels.Contains(command) || LinkshellChannel.IsMatch(command))
-        {
-            take = 1;
-        }
-        else
-        {
-            return (null, line);
-        }
-
-        if (tokens.Length <= take)
+        if (!Splits(line))
             return (null, line);
 
-        var prefix = string.Join(' ', tokens.Take(take));
-        var rest = line.TrimStart();
-        foreach (var token in tokens.Take(take))
-        {
-            var at = rest.IndexOf(token, StringComparison.Ordinal);
-            rest = rest[(at + token.Length)..].TrimStart();
-        }
-
-        return (prefix, rest);
+        var text = line.TrimStart();
+        var at = text.IndexOf(' ');
+        return at < 0 ? (null, line) : (text[..at], text[at..].TrimStart());
     }
 
     private static List<string> SplitRaw(string text, int limit)
