@@ -77,11 +77,11 @@ namespace KingdomHeartsPlugin.UIElements.Map
         }
 
         private static string Home => Path.Combine(KingdomHeartsPlugin.Pi.GetPluginConfigDirectory(), "MapColour");
-        private static readonly string[] Current = { "", "1v6", "2v6", "3v9" };   // each look's folder: a new number means they're all made again
+        private static readonly string[] Current = { "", "1v6", "2v6", "3v10" };   // each look's folder: a new number means they're all made again
 
         /// <summary>Is this one of the traced Final Fantasy X maps (the ones that get the grid)?</summary>
         public static bool Traced(string disk) =>
-            disk.Replace('\\', '/').Contains("/MapColour/3v9/", StringComparison.OrdinalIgnoreCase)
+            disk.Replace('\\', '/').Contains("/MapColour/3v10/", StringComparison.OrdinalIgnoreCase)
             && !disk.Contains("ui_map_region", StringComparison.OrdinalIgnoreCase) && !disk.Contains("ui_map_world", StringComparison.OrdinalIgnoreCase);
         private string Folder => Path.Combine(Home, _style);
 

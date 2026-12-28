@@ -523,9 +523,14 @@ public partial class ChatLog : Window, IChatWindow
 
         var buttonWidth = ImGuiUtil.CalcIconButtonSize().X;
         var showNovice = Plugin.Config.ShowNoviceNetwork && GameFunctions.GameFunctions.IsMentor();
-        var buttonsRight = 1 + (showNovice ? 1 : 0) + (Plugin.Config.ShowHideButton ? 1 : 0);
+        var buttonsRight = 2 + (showNovice ? 1 : 0) + (Plugin.Config.ShowHideButton ? 1 : 0);
         var inputWidth = ImGui.GetContentRegionAvail().X - buttonWidth * buttonsRight - ImGui.GetStyle().ItemSpacing.X * buttonsRight;
         InputHandler.DrawInputArea(activeTab, inputWidth, ref TellSpecial);
+
+        ImGui.SameLine();
+
+        if (ImGuiUtil.IconButton(FontAwesomeIcon.PenNib, tooltip: "Scratch Pad: write a long post"))
+            Plugin.ScratchPad.Toggle();
 
         ImGui.SameLine();
 
@@ -553,6 +558,10 @@ public partial class ChatLog : Window, IChatWindow
         if (ImGuiUtil.IconButton(FontAwesomeIcon.Leaf))
             GameFunctions.GameFunctions.ClickNoviceNetworkButton();
     }
+
+    /// <summary>The linkshells you're in, by name, and what goes in front of a line to one.</summary>
+    public List<(string Name, string Prefix)> Shells() =>
+        GetValidChannels().Where(c => c.Value.IsLinkshell() || c.Value.IsCrossLinkshell()).Select(c => (c.Key, c.Value.Prefix())).ToList();
 
     public Dictionary<string, InputChannel> GetValidChannels()
     {

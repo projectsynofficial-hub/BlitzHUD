@@ -56,6 +56,7 @@ public sealed class Plugin : IDisposable  // Nova: hosted inside Blitz HUD, not 
     public CommandHelpWindow CommandHelpWindow { get; }
     public SeStringDebugger SeStringDebugger { get; }
     public DebuggerWindow DebuggerWindow { get; }
+    public ScratchPad ScratchPad { get; }
 
     public Commands Commands { get; }
     public GameFunctions.GameFunctions Functions { get; }
@@ -120,6 +121,7 @@ public sealed class Plugin : IDisposable  // Nova: hosted inside Blitz HUD, not 
             CommandHelpWindow = new CommandHelpWindow(ChatLog);
             SeStringDebugger = new SeStringDebugger(this);
             DebuggerWindow = new DebuggerWindow(this);
+            ScratchPad = new ScratchPad(this);
 
             WindowSystem.AddWindow(ChatLog);
             WindowSystem.AddWindow(SettingsWindow);
@@ -128,6 +130,7 @@ public sealed class Plugin : IDisposable  // Nova: hosted inside Blitz HUD, not 
             WindowSystem.AddWindow(CommandHelpWindow);
             WindowSystem.AddWindow(SeStringDebugger);
             WindowSystem.AddWindow(DebuggerWindow);
+            WindowSystem.AddWindow(ScratchPad);
 
             FontManager.BuildFonts();
 
@@ -191,6 +194,7 @@ public sealed class Plugin : IDisposable  // Nova: hosted inside Blitz HUD, not 
         SettingsWindow?.Dispose();
         DebuggerWindow?.Dispose();
         SeStringDebugger?.Dispose();
+        ScratchPad?.Dispose();
 
         TypingIpc?.Dispose();
         ExtraChat?.Dispose();

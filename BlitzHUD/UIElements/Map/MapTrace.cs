@@ -110,6 +110,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             Bridges(solid, t, far, w, h);
             DropOdd(solid, shade, edge, w, h, framed ? inset : -1);
             FillHoles(solid, w, h, 40);
+            Rest(solid, g, w, h);
             foreach (var pit in Pieces(pits, w, h))
             {
                 if (pit.Count < 34 || pit.Count >= 250) continue;
@@ -130,6 +131,54 @@ namespace KingdomHeartsPlugin.UIElements.Map
             soft = Blur(Blur(soft, w, h, 1), w, h, 1);
             for (var i = 0; i < n; i++) soft[i] = Math.Clamp((soft[i] - 0.5f) * 2.2f + 0.5f, 0f, 1f);
             return soft;
+        }
+
+        /// <summary>
+        /// The floor that got away: a room inside its own ring of walkways, or the middle of a wide square. It's as bright as the
+        /// ground that was found, joined to it, and there's a shadow round what's left of its edge.
+        /// </summary>
+        private static void Rest(bool[] ground, float[] g, int w, int h)
+        {
+            var n = w * h;
+            // how bright this map's ground is, away from its edges
+            var inner = Shrink(ground, w, h, 3); var shades = new List<float>();
+            for (var i = 0; i < n; i++) if (inner[i]) shades.Add(g[i]);
+            if (shades.Count < 300) return;
+            shades.Sort();
+            var least = MathF.Max(0.70f, shades[shades.Count / 4] - 0.10f);
+
+            // only what joins a main piece of it: there are bright rocks out in the water too
+            var main = new bool[n]; var all = 0; foreach (var b in ground) if (b) all++;
+            foreach (var piece in Pieces(ground, w, h)) if (piece.Count > Math.Min(all / 50, 900)) foreach (var p in piece) main[p] = true;
+            var beside = Grow(main, w, h, 2);
+
+            var bright = new bool[n]; for (var i = 0; i < n; i++) bright[i] = g[i] > least && !ground[i];
+            var low = Min(g, w, h, 4); var at = new int[n]; var id = 0; var add = new List<int>();
+            foreach (var piece in Pieces(bright, w, h))
+            {
+                id++;
+                if (piece.Count < 40 || piece.Count > n * 0.08f) continue;
+                int joined = 0, rim = 0, shadow = 0;
+                foreach (var p in piece) { at[p] = id; if (beside[p]) joined++; }
+                if (joined < 3) continue;
+                foreach (var p in piece)
+                {
+                    int x = p % w, y = p / w;
+                    for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++)
+                    {
+                        int nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                        var q = ny * w + nx; if (at[q] == id || at[q] == -id || ground[q]) continue;
+                        at[q] = -id; rim++; if (low[q] < least - 0.28f) shadow++;
+                    }
+                }
+                if (rim == 0 || shadow >= rim * (piece.Count < 250 ? 0.8f : 0.5f)) add.AddRange(piece);
+            }
+            if (add.Count == 0) return;
+            foreach (var p in add) ground[p] = true;
+            // the seam between the two, and the lettering on it
+            var shut = Close(ground, w, h, 1); var by = new bool[n]; foreach (var p in add) by[p] = true; by = Grow(by, w, h, 3);
+            for (var i = 0; i < n; i++) if (by[i] && shut[i]) ground[i] = true;
+            FillHoles(ground, w, h, 40);
         }
 
         /// <summary>The two sides of every edge with a soft shadow beyond it.</summary>
