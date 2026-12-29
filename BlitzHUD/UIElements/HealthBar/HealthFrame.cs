@@ -319,6 +319,7 @@ namespace KingdomHeartsPlugin.UIElements.HealthBar
         {
             var cfg = KingdomHeartsPlugin.Ui.Configuration;
             var source = !string.IsNullOrWhiteSpace(cfg.HpNameText) ? cfg.HpNameText : KingdomHeartsPlugin.Ot.LocalPlayer?.Name.TextValue ?? "";
+            source = Utilities.Disguise.Of(source);
             if (source != _friezeFor)
             {
                 _friezeFor = source;

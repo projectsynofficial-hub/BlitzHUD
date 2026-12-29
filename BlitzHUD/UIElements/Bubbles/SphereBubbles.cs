@@ -108,7 +108,7 @@ namespace KingdomHeartsPlugin.UIElements.Bubbles
                 if (type == 12)
                 {
                     var to = FirstPlayerName(msg.Sender) ?? Clean(msg.Sender.TextValue);
-                    if (to.Length > 0) tag = $"TELL to {to}";
+                    if (to.Length > 0) tag = $"TELL to {Utilities.Disguise.Of(to)}";
                 }
 
                 var body = StripWorlds(msg.Message);

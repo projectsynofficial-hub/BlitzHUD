@@ -134,7 +134,7 @@ public class ChunkHandler
                 content = PlayerUtil.HidePlayerInString(content, Plugin.PlayerState.CharacterName, Plugin.PlayerState.HomeWorld.RowId);
         }
 
-        content = global::KingdomHeartsPlugin.Utilities.Disguise.Of(content);
+        content = global::KingdomHeartsPlugin.Utilities.Disguise.Chat(content, (chunk.Link as PlayerPayload)?.PlayerName, chunk.Source == ChunkSource.None);
 
         if (wrap)
         {

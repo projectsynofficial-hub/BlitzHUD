@@ -64,7 +64,7 @@ namespace KingdomHeartsPlugin.Utilities
         private static string[]? _board;       // what to show, the names to hide (one a line), and our answer that we do it
         private static bool _tried;
         private static string _known = "", _alias = "";
-        private static System.Text.RegularExpressions.Regex? _names;
+        private static NameSwap? _names;
         private static readonly System.Collections.Generic.Dictionary<string, string> Done = new();
 
         public static string Of(string s)
@@ -80,12 +80,23 @@ namespace KingdomHeartsPlugin.Utilities
             {
                 _known = b[1]; _alias = b[0];
                 Done.Clear();
-                var all = System.Linq.Enumerable.Select(_known.Split('\n'), System.Text.RegularExpressions.Regex.Escape);
-                _names = new(@"(?<![\p{L}\p{N}])(?:" + string.Join('|', all) + @")(?![\p{L}\p{N}])", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                _names = new(_known, _alias, System.Linq.Enumerable.Select(System.Linq.Enumerable.Where(KingdomHeartsPlugin.Dm.GetExcelSheet<Lumina.Excel.Sheets.World>(), w => w.IsPublic), w => w.Name.ExtractText()));
             }
             if (Done.TryGetValue(s, out var had)) return had;
             if (Done.Count > 3000) Done.Clear();
-            return Done[s] = _names!.Replace(s, _ => _alias);
+            return Done[s] = _names!.Of(s);
+        }
+
+        /// <summary>Everybody's names are hidden, and with them which world anyone's from.</summary>
+        public static bool All { get { Of("x"); return _board is { Length: > 1 } b && !string.IsNullOrEmpty(b[0]) && _names is { All: true }; } }
+
+        /// <summary>A piece of a chat line. One that's linked to somebody is theirs even when nobody's heard of them yet.</summary>
+        public static string Chat(string s, string? linked, bool title)
+        {
+            if (!All) return Of(s);
+            if ((linked != null || title) && _names!.World(s)) return "";
+            var r = Of(s);
+            return linked is { Length: > 0 } && ReferenceEquals(r, s) ? s.Replace(linked, "Player") : r;
         }
 
         public static void Dispose()

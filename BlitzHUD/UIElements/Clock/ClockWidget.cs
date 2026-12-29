@@ -84,7 +84,7 @@ namespace KingdomHeartsPlugin.UIElements.Clock
             {
                 var player = KingdomHeartsPlugin.Ot.LocalPlayer;
                 string? worldLine = null;
-                if (cfg.ClockShowWorld && player != null)
+                if (cfg.ClockShowWorld && player != null && !Utilities.Disguise.All)
                 {
                     var cur = player.CurrentWorld;
                     var home = player.HomeWorld;
