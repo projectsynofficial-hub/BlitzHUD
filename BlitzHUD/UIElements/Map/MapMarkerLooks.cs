@@ -579,6 +579,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
         /// </summary>
         internal static bool IsMain(uint icon) => icon is >= 71000 and <= 71019 or >= 70961 and <= 70964;
 
+        private bool _roleplay, _nowhere;                                          // it's Commsphere's quest, and: it isn't anywhere in particular
         private readonly List<Vector2> _story = new();                            // where the story's quests are in this zone, taken or not
 
         /// <summary>
@@ -594,6 +595,7 @@ namespace KingdomHeartsPlugin.UIElements.Map
             {
                 if (!IsMain(icon)) continue;
                 Faint((AtkResNode*)node);
+                if (RpQuest.On) continue;   // the pointer's for the roleplay quest while there is one
                 var scale = size;
                 if (big)
                 {
@@ -630,15 +632,25 @@ namespace KingdomHeartsPlugin.UIElements.Map
             if (Environment.TickCount64 - _activeAt > 500) { _activeAt = Environment.TickCount64; _active = Active(map); }
             _story.Clear();
             var here = KingdomHeartsPlugin.Cs.TerritoryType; var floor = KingdomHeartsPlugin.Cs.MapId;
+            // a roleplay quest from Commsphere comes before all of the game's: it's the one the arrow's for
+            _roleplay = RpQuest.On; _nowhere = false;
+            RpQuest.Shown(true);
+            if (_roleplay)
+            {
+                _active = RpQuest.Name;
+                if (RpQuest.Goal is not { } g) _nowhere = true;
+                else if (g.Zone == here) _quests.Add((0, g.At));
+                else if (g.Map != 0) _goals.Add(g.Map);
+            }
             foreach (ref var q in map->QuestMarkers)
             {
                 var spots = q.MarkerData.AsSpan();
                 if (spots.Length == 0) continue;
-                var named = _active != "" && NameOf(ref q) == _active;
+                var named = !_roleplay && _active != "" && NameOf(ref q) == _active;
                 foreach (ref var d in spots)
                 {
                     if (d.IconId == 0) continue;
-                    var it = named || (_active == "" && IsMain(d.IconId));   // (none found in the duty list: the story's)
+                    var it = !_roleplay && (named || (_active == "" && IsMain(d.IconId)));   // (none found in the duty list: the story's)
                     if (d.TerritoryTypeId != here || (d.MapId != 0 && d.MapId != floor)) { if (it && d.MapId != 0 && !_goals.Contains(d.MapId)) _goals.Add(d.MapId); continue; }
                     var at = new Vector2(d.Position.X, d.Position.Z);
                     if (IsMain(d.IconId)) _story.Add(at);
@@ -723,7 +735,8 @@ namespace KingdomHeartsPlugin.UIElements.Map
             // none in this area, any of them) is that way it stands exactly where the sign was
             var signs = _signs.Count;
             foreach (var (node, _) in _signs) FaintAll((AtkResNode*)node, 0);
-            if (signs > 0 && _quests.Count == 0)
+            if (_nowhere) { _far = false; return; }
+            if (signs > 0 && _quests.Count == 0 && (!_roleplay || _goals.Count > 0))
             {
                 var pick = _signs[0].At;
                 Vector2? exitAt = null;

@@ -212,6 +212,7 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             if (KingdomHeartsPlugin.Gui.GameUiHidden) return;
             var scenLines = cfg.MsqBannerEnabled ? Read(scen) : null;
             var todoLines = cfg.TrackerEnabled ? Read(todo) : null;
+            if (todoLines == null && RpQuest.On && cfg.TrackerEnabled && todo != null && todo->IsVisible) todoLines = new List<Line>();
             if (todoLines == null && scenLines == null) return;
 
             if (_font == null) _font = KingdomHeartsPlugin.Pi.UiBuilder.FontAtlas.NewGameFontHandle(new GameFontStyle(GameFontFamily.Axis, BasePx));
@@ -229,7 +230,7 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                 var dl = ImGui.GetWindowDrawList();
                 var start = dl.VtxBuffer.Size; var istart = dl.IdxBuffer.Size;
                 if (scenLines != null) DrawBanner(dl, scenLines, cfg);
-                if (todoLines != null) DrawTodo(dl, todoLines, cfg);
+                if (todoLines != null) { if (RpQuest.On) Roleplay(todo, todoLines, cfg); DrawTodo(dl, todoLines, cfg); }
                 Utilities.OverlayYield.Apply(dl, start, istart);   // fade what's under an open right-click menu or tooltip
             }
             ImGui.End();
@@ -300,8 +301,16 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
         private static long _iconCheckedAt = -10000;
 
         /// <summary>Draws a quest icon: the user's image if one is set up, otherwise our drawn icon (sphere, or the gold star sphere for the MSQ).</summary>
-        private static void Icon(ImDrawListPtr dl, Vector2 c, float r, float a, bool msq)
+        private static void Icon(ImDrawListPtr dl, Vector2 c, float r, float a, bool msq, bool ours = false)
         {
+            // Commsphere's own mark on Commsphere's quest
+            if (ours && RpQuest.Picture is { Length: > 0 } pic && System.IO.File.Exists(pic) && ImageDrawing.GetSharedTexture(pic).GetWrapOrDefault() is { } mark)
+            {
+                var h = r * 1.35f;
+                dl.AddCircleFilled(c, h, ImGui.GetColorU32(new Vector4(0.45f, 0.9f, 1f, 0.22f * a)), 20);
+                dl.AddImage(mark.Handle, c - new Vector2(h), c + new Vector2(h), Vector2.Zero, Vector2.One, ImGui.GetColorU32(new Vector4(1, 1, 1, a)));
+                return;
+            }
             // re-check the files every 2 s so a newly dropped-in image shows up without reloading
             var now = Environment.TickCount64;
             if (now - _iconCheckedAt > 2000) { _iconPath[0] = IconPath(false); _iconPath[1] = IconPath(true); _iconCheckedAt = now; }
@@ -347,6 +356,49 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             dl.AddCircleFilled(c, r, ImGui.GetColorU32(new Vector4(0.10f, 0.45f, 0.95f, a)), 16);
             dl.AddCircleFilled(c + new Vector2(-r * 0.3f, -r * 0.3f), r * 0.45f, ImGui.GetColorU32(new Vector4(0.85f, 0.97f, 1f, 0.9f * a)), 12);
             dl.AddCircle(c, r, ImGui.GetColorU32(Gold with { W = 0.9f * a }), 16, 1.2f);
+        }
+
+        /// <summary>
+        /// The roleplay quest goes first, where the game has the story's. The story's own is left out while it's on, and the rest
+        /// move down to make room.
+        /// </summary>
+        private void Roleplay(AtkUnitBase* a, List<Line> lines, Settings cfg)
+        {
+            var story = _msqTitle == null ? -1 : lines.FindIndex(l => l.Title && l.Text == _msqTitle);
+            Line title, body; float top;
+            var k = lines.FindIndex(l => l.Title && !IsTime(l.Text) && !l.Button);
+            if (k >= 0)
+            {
+                title = lines[k];
+                body = lines.Skip(k + 1).FirstOrDefault(l => !l.Title && !l.Button && l.Px > 1);
+                top = lines[k].Pos.Y;
+            }
+            else
+            {
+                // no quests of the game's at all: where its list would be
+                var w = (a->RootNode != null ? a->RootNode->Width : 300) * a->Scale;
+                title = default; body = default; top = a->Y + 8 + Scr.Off.Y;
+                title = title with { Pos = new Vector2(a->X, top) + new Vector2(Scr.Off.X, 0), Size = new Vector2(w - 30, 22), Px = 16f, Align = 2, Title = true };
+            }
+            if (body.Px <= 1) body = title with { Px = title.Px * .86f, Title = false, Pos = title.Pos + new Vector2(0, title.Size.Y + 4) };
+            // the story's comes out, and what was under it closes up
+            var gone = 0f;
+            if (story >= 0)
+            {
+                var end = story + 1;
+                while (end < lines.Count && !lines[end].Title) end++;
+                gone = end < lines.Count ? lines[end].Pos.Y - lines[story].Pos.Y : 0;
+                var from = lines[story].Pos.Y;
+                lines.RemoveRange(story, end - story);
+                for (var i = 0; i < lines.Count; i++) if (lines[i].Pos.Y > from) lines[i] = lines[i] with { Pos = lines[i].Pos - new Vector2(0, gone) };
+            }
+            var rows = Wrap(RpQuest.Line, body.Px * cfg.TrackerTextScale, MathF.Max(body.Size.X, 40f) + 8f).Count();
+            var name = title with { Text = RpQuest.Name, Title = true, Dim = false, Button = false, Pos = new Vector2(title.Pos.X, top) };
+            var under = body with { Text = RpQuest.Line, Title = false, Dim = false, Button = false, Pos = new Vector2(body.Pos.X, top + title.Size.Y + 4), Size = new Vector2(body.Size.X, rows * body.Px * cfg.TrackerTextScale * 1.18f + 2) };
+            var tall = under.Pos.Y + under.Size.Y + 14 - top;
+            for (var i = 0; i < lines.Count; i++) if (lines[i].Pos.Y >= top - 1) lines[i] = lines[i] with { Pos = lines[i].Pos + new Vector2(0, tall) };
+            lines.Insert(0, under);
+            lines.Insert(0, name);
         }
 
         private void DrawTodo(ImDrawListPtr dl, List<Line> lines, Settings cfg)
@@ -430,10 +482,11 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                         // gold underline and a little sphere where the game's quest icon sits
                         var uy = bottom - l.Px * scale * 0.08f;
                         dl.AddLine(new Vector2(right ? tl - 14 : tl, uy), new Vector2(right ? tr : tr + 14, uy), ImGui.GetColorU32(Gold with { W = 0.55f }), 1f);
-                        var msq = _msqTitle != null && l.Text == _msqTitle;
+                        var ours = RpQuest.On && ReferenceEquals(l.Text, lines[0].Text);
+                        var msq = ours || _msqTitle != null && l.Text == _msqTitle;
                         var r = l.Px * scale * (msq ? 0.5f : 0.33f);   // the Main Scenario comet ball is half again as big as a regular quest's sphere
                         var cy = l.Pos.Y + l.Size.Y / 2f;
-                        Icon(dl, new Vector2(right ? tr + r + 6 : tl - r - 6, cy), r, 1f, msq);
+                        Icon(dl, new Vector2(right ? tr + r + 6 : tl - r - 6, cy), r, 1f, msq, ours);
                     }
                     else
                     {
@@ -638,7 +691,8 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
 
             // lay the banner out from its content (the game's text boxes are far wider than the words)
             var tPx = big.Px * scale; var hPx = (header.Text != null ? header.Px : big.Px * .8f) * scale;
-            var title = big.Text; var head = header.Text ?? "";
+            var ours = RpQuest.On;
+            var title = ours ? RpQuest.Name : big.Text; var head = ours ? RpQuest.Called : header.Text ?? "";
             var tW = Measure(title, tPx); var hW = head.Length > 0 ? Measure(head, hPx) : 0f;
             var iconR = MathF.Min(13f, tPx * .72f);
             var padX = 10f; var padY = 6f;
@@ -665,7 +719,7 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
 
             // icon centred vertically on the left, text block beside it (header over title, both left-aligned)
             var ic = new Vector2(min.X + padX + iconR, (min.Y + max.Y) / 2f);
-            Icon(dl, ic, iconR, 1f, true);
+            Icon(dl, ic, iconR, 1f, true, ours);
             var tx = ic.X + iconR + 10;
             var ty = min.Y + padY;
             var sh = ImGui.GetColorU32(new Vector4(0, 0, 0, .85f));

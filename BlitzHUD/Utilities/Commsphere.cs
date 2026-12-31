@@ -70,6 +70,54 @@ namespace KingdomHeartsPlugin.Utilities
         }
     }
 
+    /// <summary>The roleplay quest you're on, from Commsphere: it leads the quest list and the banner, and the red arrow goes to it.</summary>
+    public static class RpQuest
+    {
+        private const string Shared = "Blitz.Quest";
+        private static string[]? _board;       // its name, what to do now, "territory|map|x|z|radius", our answer that we show it, its picture, what to call it
+        private static bool _tried;
+
+        private static string[]? Board
+        {
+            get
+            {
+                if (_tried) return _board;
+                _tried = true;
+                try { _board = KingdomHeartsPlugin.Pi.GetOrCreateData(Shared, () => new string[6]); }
+                catch (Exception e) { KingdomHeartsPlugin.Pl.Warning(e, "Couldn't listen for roleplay quests"); }
+                return _board;
+            }
+        }
+
+        public static bool On => Board is { Length: > 5 } b && !string.IsNullOrEmpty(b[0]);
+        public static string Name => Disguise.Of(Board?[0] ?? "");
+        public static string Line => Disguise.Of(Board?[1] ?? "");
+        public static string Picture => Board?[4] ?? "";
+        public static string Called => Board?[5] is { Length: > 0 } s ? s : "Current Roleplay Quest";
+        /// <summary>The minimap's arrow is ours to point.</summary>
+        public static void Shown(bool yes) { if (Board is { Length: > 3 } b) b[3] = yes ? "1" : ""; }
+
+        /// <summary>Where it wants you: the zone, its map, and the place.</summary>
+        public static (uint Zone, uint Map, Vector2 At)? Goal
+        {
+            get
+            {
+                if (!On || Board![2] is not { Length: > 0 } s) return null;
+                var p = s.Split('|');
+                var c = System.Globalization.CultureInfo.InvariantCulture;
+                return p.Length > 3 && uint.TryParse(p[0], out var z) && uint.TryParse(p[1], out var m) && float.TryParse(p[2], c, out var x) && float.TryParse(p[3], c, out var y) ? (z, m, new Vector2(x, y)) : null;
+            }
+        }
+
+        public static void Dispose()
+        {
+            if (_board == null) return;
+            if (_board.Length > 3) _board[3] = "";
+            _board = null;
+            try { KingdomHeartsPlugin.Pi.RelinquishData(Shared); } catch { }
+        }
+    }
+
     /// <summary>
     /// "Alex is typing...", under the chat's frame. Commsphere carries it between players; this only says which channel you're
     /// writing in (never what), and shows what comes back.
