@@ -94,6 +94,12 @@ namespace KingdomHeartsPlugin.Utilities
         public static string Line => Disguise.Of(Board?[1] ?? "");
         public static string Picture => Board?[4] ?? "";
         public static string Called => Board?[5] is { Length: > 0 } s ? s : "Current Roleplay Quest";
+        /// <summary>It's been clicked: Commsphere opens the map on it, with its page alongside.</summary>
+        public static void Open(string what)
+        {
+            try { KingdomHeartsPlugin.Pi.GetIpcSubscriber<string, object?>("Commsphere.Quest").InvokeAction(what); }
+            catch (Exception e) { KingdomHeartsPlugin.Pl.Debug("Commsphere doesn't take clicks on its quest yet: " + e.Message); }
+        }
         /// <summary>The minimap's arrow is ours to point.</summary>
         public static void Shown(bool yes) { if (Board is { Length: > 3 } b) b[3] = yes ? "1" : ""; }
 

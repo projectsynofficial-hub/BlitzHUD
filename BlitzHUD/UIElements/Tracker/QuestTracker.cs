@@ -39,6 +39,7 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
         }
 
         private (Vector2 Off, float H, float Px)? _syncAt;   // where the game had its Level Sync button (its middle, from the FATE's name)
+        private readonly List<(Vector2 Min, Vector2 Max, string What)> _rp = new();   // where the roleplay quest was drawn this frame: it's ours too
         private (Vector2 Min, Vector2 Max)? _unsync;   // where the Unsync button was drawn this frame (it's ours, so we take its click)
 
         private static Settings Cfg => KingdomHeartsPlugin.Ui.Configuration;
@@ -203,7 +204,7 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             var todo = Addon("_ToDoList");
             var scen = Addon("ScenarioTree");
 
-            _unsync = null;
+            _unsync = null; _rp.Clear();
 
             // hide / restore the game's own art (it stays clickable while transparent)
             if (cfg.TrackerEnabled) { SetHidden(todo, true); _hidTodo = todo != null; } else Restore("_ToDoList", ref _hidTodo);
@@ -235,6 +236,31 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             }
             ImGui.End();
             UnsyncClick();
+            RoleplayClick();
+        }
+
+        /// <summary>Small invisible windows over the roleplay quest, so it can be clicked like the game's own: it opens the map on it.</summary>
+        private void RoleplayClick()
+        {
+            for (var i = 0; i < _rp.Count; i++)
+            {
+                var (min, max, what) = _rp[i];
+                if (max.X - min.X < 2 || max.Y - min.Y < 2) continue;
+                ImGui.SetNextWindowPos(min);
+                ImGui.SetNextWindowSize(max - min);
+                ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+                ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
+                if (ImGui.Begin($"##BlitzRoleplayQuest{i}", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoSavedSettings |
+                                                            ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove))
+                {
+                    ImGui.SetCursorPos(Vector2.Zero);
+                    var clicked = ImGui.InvisibleButton("##rp", max - min);
+                    if (ImGui.IsItemHovered()) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                    if (clicked) RpQuest.Open(what);
+                }
+                ImGui.End();
+                ImGui.PopStyleVar(2);
+            }
         }
 
         private float Measure(string s, float px)
@@ -477,6 +503,7 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
                     var col = l.Title ? Gold : l.Dim ? Grey : Body;
                     var bottom = DrawText(dl, l, col, scale, 1f, out var tl, out var tr);
                     if (tl > tr) continue;
+                    if (RpQuest.On && ReferenceEquals(block[0].Text, lines[0].Text)) _rp.Add((new Vector2(tl - 20, l.Pos.Y), new Vector2(tr + 20, bottom + 2), l.Title ? "title" : "objective"));
                     if (l.Title)
                     {
                         // gold underline and a little sphere where the game's quest icon sits
@@ -706,6 +733,7 @@ namespace KingdomHeartsPlugin.UIElements.Tracker
             var min = new Vector2(anchorR - w, top);
             var max = new Vector2(anchorR, top + hgt);
             var op = Math.Clamp(cfg.TrackerPanelOpacity + 0.25f, 0f, 0.95f);
+            if (ours) _rp.Add((min, max, "banner"));
             const float r = 4f;
 
             // panel: royal-to-navy gradient, silver frame, gold top rule, cyan bottom rule
